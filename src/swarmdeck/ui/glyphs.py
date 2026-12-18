@@ -65,11 +65,11 @@ STATE_GLYPH = {
   },
 }
 
-# state -> palette name. Waiting is yellow: peach is the current tab. "spawned" is a new
+# state -> palette name. Waiting is warn: accent is the current tab. "spawned" is a new
 # session nobody has prompted yet: drawn as its own state, counted as idle.
 STATE_COLOUR = {
-  "waiting": "yellow", "error": "red", "done": "green", "quiet": "overlay2",
-  "running": "blue", "spawned": "lavender", "idle": "overlay0",
+  "waiting": "warn", "error": "error", "done": "ok", "quiet": "muted",
+  "running": "blue", "spawned": "purple", "idle": "fg_faint",
 }
 
 SPINNER = {

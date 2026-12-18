@@ -211,7 +211,7 @@ def ramp(p, kind="lim"):
   """Gauge colour name for a percentage; one ramp, thresholds per gauge."""
   p = _num(p)
   th = (97, 92, 85, 75, 60) if kind == "ctx" else (95, 85, 70, 50, 25)
-  for t, name in zip(th, ("red", "maroon", "peach", "yellow", "green")):
+  for t, name in zip(th, ("red", "rose", "orange", "yellow", "green")):
     if p >= t:
       return name
   return "teal"

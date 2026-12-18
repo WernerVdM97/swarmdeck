@@ -356,7 +356,7 @@ class Dash(object):
     ctx.selected, ctx.open = self.state.selected, self.state.open
     if w < MIN_W or h < MIN_H:
       grid = Grid(w, h)
-      grid.put(0, 0, "swd: too small"[:w], "overlay1")
+      grid.put(0, 0, "swd: too small"[:w], "fg_mute")
       return View(grid, ctx)
     if layout.compact(self.mode, w):
       lines = layout.popup_body(ctx, w, h)

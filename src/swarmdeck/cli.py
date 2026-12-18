@@ -844,7 +844,7 @@ def _check_palette():
       asked = None
   if asked:
     return ("missing", "%s is not a readable file" % asked,
-            "fix the path, or unset it for the built-in Catppuccin Mocha")
+            "fix the path, or unset it for the current huemax theme or the built-in Catppuccin Mocha")
   return "ok", "built-in Catppuccin Mocha", None
 
 

@@ -50,7 +50,7 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 - [ ] O7, pulse reports to swd: `swd emit` from the pulse task runner, guarded by `command -v swd`, shows as headless
 - [ ] Compaction details
 - [ ] Do not change the icon when traversing directories. Scope guess: the face follows the repo (`faces.for_agent`), so a `cd` into another repo swaps it. Confirm what you meant by "model icon"; if it is nocap's model glyph, it moves to nocap's TODO.md
-- [ ] Recolour from the 16 hues plus roles: the dashboard still draws with Catppuccin names, so a roles-only palette does not recolour it (review F4, phase 5)
+- [x] Recolour from the 16 hues plus roles: the dashboard still draws with Catppuccin names, so a roles-only palette does not recolour it (review F4, phase 5). Done: swd draws with hue and role names only, and reads the current huemax theme by default
 - [ ] F5: `swd doctor` should report unknown config keys (spec 2.4). Add `jira_projects` to `config.DEFAULTS` first (it is there now, `config.py:59`), then implement and test the check. Not checked whether it is done
 - [ ] NF1: the swd Nerd glyph (U+F0BC9) is also nocap's model glyph, so the optional swd segment looks like a second model pill. Needs a glyph choice from you; touches `glyphs.py`, the tile icon and `swd integration nocap`
 

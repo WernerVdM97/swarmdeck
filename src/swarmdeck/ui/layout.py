@@ -47,13 +47,14 @@ from swarmdeck import faces, gitinfo, palette, render_tmux, state
 from swarmdeck.ui import cells, glyphs
 from swarmdeck.ui.cells import Grid, L
 
-BAR = "bar"          # the flat ground; also the dark text on a fill
-GREY = "surface0"
+ON_FILL = "on_accent"  # text on a coloured fill
+GROUND = "bg"         # what a colour fades towards
+GREY = "surface_1"
 COLD_WARN = 600      # seconds of warm cache left that earn a row flag
 SUB_INDENT = 5
 SPARK_DAYS = 8
-STRIP_BG = "yellow"
-BORDER = "peach"
+STRIP_BG = "warn"
+BORDER = "accent"
 TITLE = " swd "
 LIST_W = 50          # the CLI's list column
 WIDE_CLI = 90        # below this a terminal gets the compact (popup) layout
@@ -61,7 +62,7 @@ LABEL_COLS = (10, 14)  # fact label column, then two value columns
 FACT_X = (1, 12, 26, 38)  # the drill-in's four fact columns
 FACT_ROWS = 2
 NEXT_MIN = 8         # room the next action needs beside the progress pill
-EFFORT = {"low": "teal", "medium": "green", "high": "yellow", "xhigh": "pink", "max": "maroon"}
+EFFORT = {"low": "teal", "medium": "green", "high": "yellow", "xhigh": "pink", "max": "rose"}
 REST = ("done", "idle", "error")  # states with no current roadmap step
 JUMP_X = 6           # a tap this far into a list row (face, state glyph) jumps to the pane
 AHEAD = 2            # roadmap steps shown after the current one when rows are short
@@ -360,22 +361,22 @@ def _clip(line, n):
 
 def _pill(head, head_bg, tail, tight=False):
   """Square pill: coloured head, grey tail for the secondary text."""
-  l = L().add(" " + head if tight else " " + head + " ", BAR, head_bg, "b")
+  l = L().add(" " + head if tight else " " + head + " ", ON_FILL, head_bg, "b")
   if tail is not None:
-    l.add(tail + " " if tight else " " + tail + " ", "subtext1", GREY)
+    l.add(tail + " " if tight else " " + tail + " ", "fg_dim", GREY)
   return l
 
 
 def _rule(w):
-  return L().add(glyphs.STRUCT["rule"] * w, "surface1")
+  return L().add(glyphs.STRUCT["rule"] * w, "surface_2")
 
 
 def _sparkline(ctx):
   """The 7-day spend; a flat dim line holds its place until there is any."""
   vals = ctx.usage()[-SPARK_DAYS:]
   if vals:
-    return L().add(cells.spark(vals), "overlay2")
-  return L().add(glyphs.SPARK[0] * SPARK_DAYS, "surface1")
+    return L().add(cells.spark(vals), "fg_dim")
+  return L().add(glyphs.SPARK[0] * SPARK_DAYS, "surface_2")
 
 
 # ---------- header ----------
@@ -389,7 +390,7 @@ def _limit_pills(ctx, no_reset):
     if r.w:
       r.add(" ")
     if pct is None:
-      r.add(" " + _gi(ctx, icon) + DASH + " ", "overlay1", "surface1", "b")
+      r.add(" " + _gi(ctx, icon) + DASH + " ", "fg_mute", "surface_2", "b")
       continue
     pct = int(math.floor(pct + 0.5))
     reset = None if no_reset else _str(d.get("reset"))
@@ -400,14 +401,14 @@ def _limit_pills(ctx, no_reset):
 def _count_pill(ctx, st, n):
   if n:
     return _pill(_sglyph(ctx, st), _scol(st), str(n))
-  return L().add(" " + _sglyph(ctx, st) + " ", "overlay0", "surface1", "b").add(" 0 ", "overlay0", GREY)
+  return L().add(" " + _sglyph(ctx, st) + " ", "fg_faint", "surface_2", "b").add(" 0 ", "fg_faint", GREY)
 
 
 def header(ctx, w, mode="popup"):
   """Compact: limits, 7-day sparkline, clock (the tmux pill carries the counts). Wide
   (H2): the SWD chip and one count pill per state lead, a dim 0 when empty; the limits
   follow; a second row when they do not fit."""
-  clk = L().add(" " + ctx.clock() + " ", "subtext1", GREY)
+  clk = L().add(" " + ctx.clock() + " ", "fg_dim", GREY)
   spark = _sparkline(ctx)
   if compact(mode, w):
     l = _limit_pills(ctx, False)
@@ -415,14 +416,14 @@ def header(ctx, w, mode="popup"):
       l = _limit_pills(ctx, True)
     r = L().cat(spark).add("  ").cat(clk)
     return [l.right(r if l.w + r.w + 1 <= w else clk, w)]
-  l = L().add(" " + _gi(ctx, "swd") + "SWD ", BAR, "text", "b")
+  l = L().add(" " + _gi(ctx, "swd") + "SWD ", ON_FILL, "fg", "b")
   counts = ctx.rollups["counts"]
   for st in COUNT_STATES:
     n = counts.get(st, 0) + (counts.get("spawned", 0) if st == "idle" else 0)
     l.add(" ").cat(_count_pill(ctx, st, n))
   heads = ctx.rollups["headless"]["total"]
   if ctx.nf and heads:
-    l.add("  ").add(_gi(ctx, "headless") + str(heads), "overlay1")
+    l.add("  ").add(_gi(ctx, "headless") + str(heads), "fg_mute")
   r = _limit_pills(ctx, False).add("  ").cat(spark).add("  ").cat(clk)
   if l.w + r.w + 1 > w:
     return [l, L().right(r, w)]
@@ -443,12 +444,12 @@ def _strip_row(ctx, w, a):
   why = _why(a.rec)
   if why:
     extras.append("   " + why)
-  fg = _mix(BAR, STRIP_BG, 0.6) if ctx.flash() else BAR
-  l = L(STRIP_BG).add(" " + _sglyph(ctx, "waiting") + " ", BAR, None, "b").add(a.title, BAR, None, "b")
-  r = L().add(fmt_age(ctx.age(a.since)), fg, None, "b").add("  \u21b5 jump ", BAR, None, "b")
+  fg = _mix(ON_FILL, STRIP_BG, 0.6) if ctx.flash() else ON_FILL
+  l = L(STRIP_BG).add(" " + _sglyph(ctx, "waiting") + " ", ON_FILL, None, "b").add(a.title, ON_FILL, None, "b")
+  r = L().add(fmt_age(ctx.age(a.since)), fg, None, "b").add("  \u21b5 jump ", ON_FILL, None, "b")
   for x in extras:
     if l.w + cells.width(x) + r.w + 1 <= w:
-      l.add(x, BAR)
+      l.add(x, ON_FILL)
   l.cut(w - r.w - 1)
   return l.right(r, w)
 
@@ -466,17 +467,17 @@ def strip(ctx, w):
 def _portrait(ctx, a):
   fg = render_tmux.session_colour(a.id)
   if a.st in ("quiet", "idle"):
-    fg = _mix(fg, BAR, 0.45)
+    fg = _mix(fg, GROUND, 0.45)
   return L().add(faces.for_agent(a.face_key, a.id, ctx.tier), fg, None, "b")
 
 
 def _git_line(ctx, a):
   l = L()
   if a.repo:
-    l.add(a.repo + " ", "overlay1")
+    l.add(a.repo + " ", "fg_mute")
   where = a.wt or a.br
   if where:
-    l.add(_gi(ctx, "worktree" if a.wt else "branch"), "overlay1").add(where, "overlay1", None, "i")
+    l.add(_gi(ctx, "worktree" if a.wt else "branch"), "fg_mute").add(where, "fg_mute", None, "i")
   return l
 
 
@@ -484,15 +485,15 @@ def _flags(ctx, a):
   l = L()
   gap = lambda: "  " if l.w else ""
   if a.loop is True:  # the estimator's opinion, no repeat count
-    l.add(glyphs.glyph("loop", ctx.tier), "maroon", None, "b")
+    l.add(glyphs.glyph("loop", ctx.tier), "rose", None, "b")
   elif a.loop:
-    l.add(glyphs.tag("loop", a.loop, ctx.tier), "maroon", None, "b")
+    l.add(glyphs.tag("loop", a.loop, ctx.tier), "rose", None, "b")
   if a.drift:
-    l.add((" " if l.w else "") + glyphs.glyph("drift", ctx.tier), "peach", None, "b")
+    l.add((" " if l.w else "") + glyphs.glyph("drift", ctx.tier), "orange", None, "b")
   if ctx.nf and a.expires:
     left = a.expires - ctx.now
     if 0 < left <= COLD_WARN:
-      l.add(gap() + glyphs.tag("cold", fmt_age(int(left)), ctx.tier), "sky", None, "b")
+      l.add(gap() + glyphs.tag("cold", fmt_age(int(left)), ctx.tier), "cyan", None, "b")
   return l
 
 
@@ -501,12 +502,12 @@ def _count(ctx, a, slot):
   nothing the roadmap does not)."""
   if a.measured:
     d, t = a.measured
-    txt, col, fl = "%d/%d" % (d, t), "green" if a.st == "done" else "subtext0", ""
+    txt, col, fl = "%d/%d" % (d, t), "ok" if a.st == "done" else "fg_dim", ""
   elif a.estimate is not None and a.st not in REST:
-    txt, col, fl = "%d%%" % a.estimate, "overlay1", "i"
+    txt, col, fl = "%d%%" % a.estimate, "fg_mute", "i"
   else:
     return L()
-  l = L().add(_gi(ctx, "tasks"), "overlay0").add(txt, col, None, fl)
+  l = L().add(_gi(ctx, "tasks"), "fg_faint").add(txt, col, None, fl)
   if l.w > slot:  # a long count loses its icon before it loses digits
     l = L().add(txt, col, None, fl)
   return l
@@ -515,9 +516,9 @@ def _count(ctx, a, slot):
 def _timer(ctx, a):
   t = fmt_age(ctx.age(a.since))
   if a.st == "waiting":
-    col = _mix("yellow", BAR, 0.5) if ctx.flash() else "yellow"
-    return L().add(_gi(ctx, "timer"), "yellow").add(t, col, None, "b")
-  return L().add(_gi(ctx, "timer"), "overlay0").add(t, "overlay1")
+    col = _mix("warn", GROUND, 0.5) if ctx.flash() else "warn"
+    return L().add(_gi(ctx, "timer"), "warn").add(t, col, None, "b")
+  return L().add(_gi(ctx, "timer"), "fg_faint").add(t, "fg_mute")
 
 
 def _slots(ctx):
@@ -550,11 +551,11 @@ def _title(a, room):
 
 def _item(ctx, a, w, sel):
   bg = GREY if sel else None
-  left = L().add(glyphs.STRUCT["select"] if sel else " ", "text" if sel else None)
+  left = L().add(glyphs.STRUCT["select"] if sel else " ", "fg" if sel else None)
   left.cat(_portrait(ctx, a)).add(" ").add(_sglyph(ctx, a.st), _scol(a.st), None, "b").add(" ")
   right = _meta(ctx, a)
   room = w - left.w - right.w - 2  # line 1 keeps clear of line 2's meta
-  main = _clip(L().add(_title(a, room), "text", None, "b"), room)
+  main = _clip(L().add(_title(a, room), "fg", None, "b"), room)
   sub = _clip(_git_line(ctx, a), room)
   return [_finish(L(bg).cat(left).cat(main).to(w)),
           _finish(L(bg).sp(left.w).cat(sub).to(w - right.w).cat(right))]
@@ -582,11 +583,11 @@ def _kids(ctx, a, w):
     sub = _Sub(s)
     right = _pad_left(_count(ctx, sub, cw), cw).add("  ").cat(_pad_left(_timer(ctx, sub), tw))
     branch = glyphs.STRUCT["tree_last" if i == len(a.subs) - 1 else "tree_mid"]
-    l = L().sp(SUB_INDENT).add(branch + " ", "surface2")
+    l = L().sp(SUB_INDENT).add(branch + " ", "surface_3")
     l.add(_sglyph(ctx, sub.st), _scol(sub.st), None, "b").add(" ")
-    l.add(sub.title, "subtext1" if sub.st not in REST else "overlay1")
+    l.add(sub.title, "fg_dim" if sub.st not in REST else "fg_mute")
     if sub.type:
-      l.add("  " + sub.type, "overlay0", None, "i")
+      l.add("  " + sub.type, "fg_faint", None, "i")
     _clip(l, w - right.w - 2)
     out.append(l.to(w - right.w).cat(right))
   return out
@@ -610,16 +611,16 @@ def headless_lines(ctx, w):
   if not ctx.headless:
     return []
   _, tw = _slots(ctx)
-  head = L().add(" " + _gi(ctx, "chevron"), "overlay0").add("headless", "subtext0", None, "b")
+  head = L().add(" " + _gi(ctx, "chevron"), "fg_faint").add("headless", "fg_dim", None, "b")
   out = [head]
   for h in ctx.headless:
     st = h.st
     src = _str(h.rec.get("source"))
     it = L().add(_sglyph(ctx, st) + " ", _scol(st))
     if src:
-      it.add(src + " ", "overlay1")
-    it.add(_str(h.rec.get("label")) or h.id, "subtext0")
-    tm = L().add(_gi(ctx, "timer"), "overlay0").add(fmt_age(ctx.age(h.since)), "overlay1")
+      it.add(src + " ", "fg_mute")
+    it.add(_str(h.rec.get("label")) or h.id, "fg_dim")
+    tm = L().add(_gi(ctx, "timer"), "fg_faint").add(fmt_age(ctx.age(h.since)), "fg_mute")
     out.append(L().sp(3).cat(it).to(w - tw).cat(_pad_left(tm, tw)))
   return out
 
@@ -631,15 +632,15 @@ def _doing(ctx, a):
   st = a.st
   if st == "running" and a.tool:
     t = a.tool + (" " + fmt_age(ctx.age(a.tool_since)) if a.tool_since is not None else "")
-    return L().add(_gi(ctx, "tool"), "overlay1").add(t, "subtext0")
+    return L().add(_gi(ctx, "tool"), "fg_mute").add(t, "fg_dim")
   if st == "waiting":
-    return L().add(_gi(ctx, "question"), "yellow").add(_why(a.rec) or "needs you", "yellow")
+    return L().add(_gi(ctx, "question"), "warn").add(_why(a.rec) or "needs you", "warn")
   if st == "error":
-    return L().add(_gi(ctx, "error"), "red").add(_why(a.rec) or "failed", "red")
+    return L().add(_gi(ctx, "error"), "error").add(_why(a.rec) or "failed", "error")
   if st == "quiet":
-    return L().add("no events for " + fmt_age(ctx.age(a.since)), "overlay1", None, "i")
+    return L().add("no events for " + fmt_age(ctx.age(a.since)), "fg_mute", None, "i")
   if st == "done":
-    return L().add("finished, unread", "green")
+    return L().add("finished, unread", "ok")
   return L()
 
 
@@ -675,32 +676,32 @@ def _steps(a):
 
 def _step_col(a, k):
   if k == "done":
-    return "green"
+    return "ok"
   if k == "current":
-    return "yellow" if a.st == "waiting" else "blue"
+    return "warn" if a.st == "waiting" else "blue"
   if k == "followup":
-    return "yellow"
-  return "overlay1" if k == "skipped" else "overlay0"
+    return "warn"
+  return "fg_mute" if k == "skipped" else "fg_faint"
 
 
 def _step_text(k):
-  return {"done": ("subtext0", ""), "current": ("text", "b"), "skipped": ("overlay0", "s"),
-          "followup": ("overlay1", "i")}.get(k, ("overlay0", ""))
+  return {"done": ("fg_dim", ""), "current": ("fg", "b"), "skipped": ("fg_faint", "s"),
+          "followup": ("fg_mute", "i")}.get(k, ("fg_faint", ""))
 
 
 def _progress_pill(ctx, a):
   """The grey progress pill: tasks icon, estimate, measured count; a dim dash until
   anything is known."""
   est = a.estimate if a.st not in REST else None
-  l = L().add(" " + _gi(ctx, "tasks"), "subtext0", GREY)
+  l = L().add(" " + _gi(ctx, "tasks"), "fg_dim", GREY)
   sp = lambda: "" if l.r[-1][0].endswith(" ") else " "
   if est is not None:
-    l.add(sp() + "%d%%" % est, "subtext0", GREY, "i")
+    l.add(sp() + "%d%%" % est, "fg_dim", GREY, "i")
   if a.measured:
     d, t = a.measured
-    l.add(sp() + "%d/%d" % (d, t), "green" if a.st == "done" else "text", GREY, "b")
+    l.add(sp() + "%d/%d" % (d, t), "ok" if a.st == "done" else "fg", GREY, "b")
   if est is None and not a.measured:
-    l.add(sp() + DASH, "overlay0", GREY)
+    l.add(sp() + DASH, "fg_faint", GREY)
   return l.add(" ", None, GREY)
 
 
@@ -726,7 +727,7 @@ def _progress(ctx, a, w):
   nxt, text = _gi(ctx, "next"), _next(a)
   room = w - l.w - 1 - cells.width(nxt)
   if text and room >= NEXT_MIN:
-    l.add(" ").add(nxt, "overlay1").add(cells.fit(text, room).rstrip(), "subtext1", None, "i")
+    l.add(" ").add(nxt, "fg_mute").add(cells.fit(text, room).rstrip(), "fg_dim", None, "i")
   return l
 
 
@@ -736,7 +737,7 @@ def _rail(kind):
 
 def _step_row(ctx, a, label, kind, w):
   gl = glyphs.MILESTONE[ctx.tier]
-  rc = _step_col(a, kind) if kind in ("done", "current") else "surface1"
+  rc = _step_col(a, kind) if kind in ("done", "current") else "surface_2"
   tc, tf = _step_text(kind)
   return (L().add(" ").add(_rail(kind), rc).add(" ")
           .add(gl[kind] + " ", _step_col(a, kind), None, "b")
@@ -754,20 +755,20 @@ def _roadmap(ctx, a, w, fold, window=None, compact=False):
   act = _doing(ctx, a)
   steps = _steps(a)
   nxt = _next(a) if compact else None
-  nrow = lambda: L().add("   ").add(_gi(ctx, "next"), "overlay1").add(
-    cells.fit(nxt, w - 4 - cells.width(_gi(ctx, "next"))).rstrip(), "subtext1", None, "i")
+  nrow = lambda: L().add("   ").add(_gi(ctx, "next"), "fg_mute").add(
+    cells.fit(nxt, w - 4 - cells.width(_gi(ctx, "next"))).rstrip(), "fg_dim", None, "i")
   out = []
   if steps is None:
     if a.measured:
       d, t = a.measured
       if d:
-        out.append(L().add(" ").add(glyphs.STRUCT["rail_done"], "green").add(" ")
-                   .add(gl["done"] + " ", "green", None, "b").add("%d done" % d, "subtext0"))
+        out.append(L().add(" ").add(glyphs.STRUCT["rail_done"], "ok").add(" ")
+                   .add(gl["done"] + " ", "ok", None, "b").add("%d done" % d, "fg_dim"))
       if t > d:
-        out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface1").add(" ")
-                   .add(gl["todo"] + " ", "overlay0", None, "b").add("%d to do" % (t - d), "overlay0"))
+        out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface_2").add(" ")
+                   .add(gl["todo"] + " ", "fg_faint", None, "b").add("%d to do" % (t - d), "fg_faint"))
     elif not act.w:
-      out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface1").add("   ").add(DASH, "overlay0"))
+      out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface_2").add("   ").add(DASH, "fg_faint"))
     if act.w:
       out.append(L().add("   ").cat(act))
     if nxt:
@@ -793,10 +794,10 @@ def _roadmap(ctx, a, w, fold, window=None, compact=False):
   if fold:
     before = plan[:fold]
     n = sum(1 for _, k in before if k == "done")
-    row = L().add(" ").add(glyphs.STRUCT["rail_done"], "green").add(" ")
-    row.add(gl["done"] + " ", "green", None, "b").add("%d done" % n, "subtext0")
+    row = L().add(" ").add(glyphs.STRUCT["rail_done"], "ok").add(" ")
+    row.add(gl["done"] + " ", "ok", None, "b").add("%d done" % n, "fg_dim")
     if n < len(before):
-      row.add(", %d skipped" % (len(before) - n), "overlay0")
+      row.add(", %d skipped" % (len(before) - n), "fg_faint")
     room = w - row.w - 2
     first, last = before[0][0], before[-1][0]
     if len(before) > 1 and cells.width(first) + cells.width(last) + 3 <= room:
@@ -806,7 +807,7 @@ def _roadmap(ctx, a, w, fold, window=None, compact=False):
     else:
       names = first
     if room > 4:
-      row.add("  " + cells.fit(names, room).rstrip(), "overlay0", None, "i")
+      row.add("  " + cells.fit(names, room).rstrip(), "fg_faint", None, "i")
     out.append(row)
   has_cur = False
   for label, kind in rest:
@@ -820,15 +821,15 @@ def _roadmap(ctx, a, w, fold, window=None, compact=False):
       if nxt:
         out.append(nrow())
   if hidden > 0:
-    out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface1").add("   ")
-               .add("+%d more" % hidden, "overlay0", None, "i"))
+    out.append(L().add(" ").add(glyphs.STRUCT["rail_todo"], "surface_2").add("   ")
+               .add("+%d more" % hidden, "fg_faint", None, "i"))
   if not has_cur and act.w:
     out.append(L().add("   ").cat(act))
   if not has_cur and nxt:
     out.append(nrow())
   for label, kind in ideas:
-    out.append(L().add("   ").add(gl["followup"] + " ", "yellow", None, "b")
-               .add(cells.fit(label, w - 6).rstrip(), "overlay1", None, "i"))
+    out.append(L().add("   ").add(gl["followup"] + " ", "warn", None, "b")
+               .add(cells.fit(label, w - 6).rstrip(), "fg_mute", None, "i"))
   return out
 
 
@@ -860,10 +861,10 @@ def _alerts(ctx, a, w):
   user most needs to read in full."""
   flags = []
   if a.loop:
-    flags.append(("loop", "maroon",
+    flags.append(("loop", "rose",
                   a.loop_text or ("looping" if a.loop is True else "looping, %d repeats" % a.loop)))
   if a.drift:
-    flags.append(("drift", "peach", a.drift_text or "drifting from the goal"))
+    flags.append(("drift", "orange", a.drift_text or "drifting from the goal"))
   out = []
   for key, col, text in flags:
     g = _gi(ctx, key)
@@ -885,7 +886,7 @@ def _grid(w, *cols):
 
 
 def _hit_col(p):
-  return "teal" if p >= 90 else "green" if p >= 75 else "yellow" if p >= 50 else "peach"
+  return "teal" if p >= 90 else "green" if p >= 75 else "yellow" if p >= 50 else "orange"
 
 
 def _facts(ctx, a, w):
@@ -893,36 +894,36 @@ def _facts(ctx, a, w):
   statusline's), values stay plain text. Every row always shows, a dim dash for a row
   with nothing known yet."""
   left = a.expires - ctx.now if a.expires else 0
-  seg = lambda ic, col, v, vc="text": L().add(ic, col, None, "b").add(v, vc)
-  lab = lambda t: L().add(" " + t, "overlay0")
-  model = seg(_gi(ctx, "model"), "mauve", a.model) if a.model else None
+  seg = lambda ic, col, v, vc="fg": L().add(ic, col, None, "b").add(v, vc)
+  lab = lambda t: L().add(" " + t, "fg_faint")
+  model = seg(_gi(ctx, "model"), "purple", a.model) if a.model else None
   effort = seg(_gi(ctx, "estimator"), EFFORT.get(a.effort, "red"), a.effort) if a.effort else None
   context = seg(_gi(ctx, "context"), cells.ramp(a.context, "ctx"), "%d%%" % a.context) \
     if a.context is not None else None
-  mcp = seg(_gi(ctx, "mcp"), "red" if a.mcp else "overlay0", str(a.mcp),
-            "text" if a.mcp else "overlay0") if a.mcp is not None else None
+  mcp = seg(_gi(ctx, "mcp"), "red" if a.mcp else "fg_faint", str(a.mcp),
+            "fg" if a.mcp else "fg_faint") if a.mcp is not None else None
   hit = None
   if a.hit is not None:
     warm = left > 0
-    hit = seg(_gi(ctx, "cache" if warm else "cold") if ctx.nf else "", _hit_col(a.hit) if warm else "text",
+    hit = seg(_gi(ctx, "cache" if warm else "cold") if ctx.nf else "", _hit_col(a.hit) if warm else "fg",
               "%d%%" % a.hit)
   if left > 0:
     short = left <= COLD_WARN
-    time_left = L().add(fmt_age(int(left)), "sky" if short else "text", None, "b" if short else "")
+    time_left = L().add(fmt_age(int(left)), "cyan" if short else "fg", None, "b" if short else "")
   else:
-    time_left = None if ctx.nf or a.hit is None else L().add("cold", "text")
-  up = seg(_gi(ctx, "up"), "peach", a.tin) if a.tin else None
-  down = seg(_gi(ctx, "down"), "peach", a.tout) if a.tout else None
-  link = lambda key, v: L().add(_gi(ctx, key), "sapphire", None, "b").add(v, "text", None, "u")
+    time_left = None if ctx.nf or a.hit is None else L().add("cold", "fg")
+  up = seg(_gi(ctx, "up"), "orange", a.tin) if a.tin else None
+  down = seg(_gi(ctx, "down"), "orange", a.tout) if a.tout else None
+  link = lambda key, v: L().add(_gi(ctx, key), "info", None, "b").add(v, "fg", None, "u")
   jira = link("jira", a.jira) if a.jira else None
   if jira and len(a.jira_keys) > 1:
-    jira.add(" +%d" % (len(a.jira_keys) - 1), "overlay1")
+    jira.add(" +%d" % (len(a.jira_keys) - 1), "fg_mute")
   pr = link("pr", "#%d" % a.pr) if a.pr else None
   rows = []
   for label, c1, c2 in (("model", model, effort), ("context", context, mcp), ("cache", hit, time_left),
                         ("tokens", up, down), ("links", jira, pr)):
     if c1 is None and c2 is None:
-      c1 = L().add(DASH, "overlay0")
+      c1 = L().add(DASH, "fg_faint")
     rows.append(_grid(w, lab(label), c1, c2))
   return rows
 
@@ -933,29 +934,29 @@ def _facts_compact(ctx, a, w):
   tier, which has no icons, names the bare numbers. A dim dash for a row with nothing."""
   left = a.expires - ctx.now if a.expires else 0
   ic = lambda key, plain="": _gi(ctx, key) if ctx.nf else plain
-  seg = lambda key, col, v, plain="", vc="text": L().add(ic(key, plain), col, None, "b").add(v, vc)
-  model = seg("model", "mauve", a.model) if a.model else None
+  seg = lambda key, col, v, plain="", vc="fg": L().add(ic(key, plain), col, None, "b").add(v, vc)
+  model = seg("model", "purple", a.model) if a.model else None
   effort = seg("estimator", EFFORT.get(a.effort, "red"), a.effort) if a.effort else None
   context = seg("context", cells.ramp(a.context, "ctx"), "%d%%" % a.context, "ctx ") \
     if a.context is not None else None
-  mcp = seg("mcp", "red" if a.mcp else "overlay0", str(a.mcp), "mcp ",
-            "text" if a.mcp else "overlay0") if a.mcp is not None else None
+  mcp = seg("mcp", "red" if a.mcp else "fg_faint", str(a.mcp), "mcp ",
+            "fg" if a.mcp else "fg_faint") if a.mcp is not None else None
   hit = None
   if a.hit is not None:
     warm = left > 0
-    hit = seg("cache" if warm else "cold", _hit_col(a.hit) if warm else "text", "%d%%" % a.hit, "cache ")
+    hit = seg("cache" if warm else "cold", _hit_col(a.hit) if warm else "fg", "%d%%" % a.hit, "cache ")
   if left > 0:
     short = left <= COLD_WARN
-    time_left = L().add(fmt_age(int(left)), "sky" if short else "text", None, "b" if short else "")
+    time_left = L().add(fmt_age(int(left)), "cyan" if short else "fg", None, "b" if short else "")
   else:
-    time_left = None if ctx.nf or a.hit is None else L().add("cold", "text")
-  up = seg("up", "peach", a.tin, glyphs.glyph_sp("up", ctx.tier)) if a.tin else None
-  down = seg("down", "peach", a.tout, glyphs.glyph_sp("down", ctx.tier)) if a.tout else None
+    time_left = None if ctx.nf or a.hit is None else L().add("cold", "fg")
+  up = seg("up", "orange", a.tin, glyphs.glyph_sp("up", ctx.tier)) if a.tin else None
+  down = seg("down", "orange", a.tout, glyphs.glyph_sp("down", ctx.tier)) if a.tout else None
   rows = []
   for cols in ((model, effort, context, mcp), (hit, time_left, up, down)):
     l = L()
     if not any(cols):
-      rows.append(l.add(" " + DASH, "overlay0"))
+      rows.append(l.add(" " + DASH, "fg_faint"))
       continue
     for x, c in zip(FACT_X, cols):
       if c is not None:
@@ -967,14 +968,14 @@ def _facts_compact(ctx, a, w):
 def _links(ctx, a):
   """Jira key (+N more) and PR number, for the drill-in heading's git row."""
   l = L()
-  link = lambda key, v: L().add(_gi(ctx, key), "sapphire", None, "b").add(v, "text", None, "u")
+  link = lambda key, v: L().add(_gi(ctx, key), "info", None, "b").add(v, "fg", None, "u")
   if a.jira:
     l.cat(link("jira", a.jira))
     if len(a.jira_keys) > 1:
-      l.add(" +%d" % (len(a.jira_keys) - 1), "overlay1")
+      l.add(" +%d" % (len(a.jira_keys) - 1), "fg_mute")
   if a.pr:
     if l.w:
-      l.add(" \u00b7 ", "overlay0")
+      l.add(" \u00b7 ", "fg_faint")
     l.cat(link("pr", "#%d" % a.pr))
   return l
 
@@ -1033,16 +1034,16 @@ def panel_head(ctx, agent_id, back=False, w=None):
   top = L().add(" ").cat(_portrait(ctx, a)).add(" ")
   sub = L().add("   ").cat(_git_line(ctx, a))
   if back:
-    top = L().add(" ‹", "overlay1").cat(top)
+    top = L().add(" ‹", "fg_mute").cat(top)
     sub = L().add(" ").cat(sub)
   links = _links(ctx, a)
   if links.w:
-    sub.add(" \u00b7 " if sub.w > 4 else "", "overlay0").cat(links)
+    sub.add(" \u00b7 " if sub.w > 4 else "", "fg_faint").cat(links)
   if w is None:
-    return [top.add(a.title, "text", None, "b"), sub]
+    return [top.add(a.title, "fg", None, "b"), sub]
   tm = L().cat(_progress_pill(ctx, a)).add(" ").cat(_timer(ctx, a))
   room = w - top.w - tm.w - 2
-  top.cat(_clip(L().add(_title(a, room), "text", None, "b"), room))
+  top.cat(_clip(L().add(_title(a, room), "fg", None, "b"), room))
   return [top.right(tm, w).cut(w), sub.cut(w)]
 
 
@@ -1056,11 +1057,11 @@ def head_jump_x(back=True):
 def _total_pill(ctx):
   """Today's agent spend: Σ 5.92 $/d."""
   usage = ctx.usage()
-  l = L().add(" " + glyphs.glyph("sum", ctx.tier) + " ", "overlay1", GREY)
+  l = L().add(" " + glyphs.glyph("sum", ctx.tier) + " ", "fg_mute", GREY)
   if usage:
     num, unit = money(usage[-1], "d")
-    return l.add(num, "text", GREY, "b").add(unit + " ", "overlay1", GREY)
-  return l.add(DASH, "overlay0", GREY).add(" $/d ", "overlay0", GREY)
+    return l.add(num, "fg", GREY, "b").add(unit + " ", "fg_mute", GREY)
+  return l.add(DASH, "fg_faint", GREY).add(" $/d ", "fg_faint", GREY)
 
 
 def _pair(today, cap):
@@ -1077,8 +1078,8 @@ def _est_pill(ctx, wide):
   toggles = _dict(ctx.facts.get("toggles"))
   on = toggles.get("est", bool(est.get("on", True)))
   paused = on and bool(est.get("paused") or est.get("unreadable"))
-  icol = "green" if on and not paused else ("red" if paused else "overlay0")
-  tcol, vcol, fl = ("subtext1", "text", "") if on else ("overlay0", "overlay0", "s")
+  icol = "ok" if on and not paused else ("error" if paused else "fg_faint")
+  tcol, vcol, fl = ("fg_dim", "fg", "") if on else ("fg_faint", "fg_faint", "s")
   l = L().add(" ", None, GREY)
   if ctx.nf:
     l.add(_gi(ctx, "estimator"), icol, GREY, "b")
@@ -1089,15 +1090,15 @@ def _est_pill(ctx, wide):
   today, cap = (_num(est.get(k)) for k in ("today", "cap"))
   if wide and today is not None and cap is not None:
     num, unit = _pair(today, cap)
-    l.add(num, vcol, GREY, fl).add(unit + " ", "overlay1", GREY, fl)
+    l.add(num, vcol, GREY, fl).add(unit + " ", "fg_mute", GREY, fl)
   if paused:
-    l.add("paused ", "red", GREY, "b")
+    l.add("paused ", "error", GREY, "b")
   month = _num(est.get("month"))
   if month is None:
-    l.add(DASH, "overlay0", GREY).add(" $/m", "overlay0", GREY)
+    l.add(DASH, "fg_faint", GREY).add(" $/m", "fg_faint", GREY)
   else:
     num, unit = money(month, "m")
-    l.add(num, vcol, GREY, fl).add(unit, "overlay1", GREY, fl)
+    l.add(num, vcol, GREY, fl).add(unit, "fg_mute", GREY, fl)
   return l.add(" ", None, GREY)
 
 
@@ -1105,10 +1106,10 @@ def _bell_pill(ctx):
   on = _dict(ctx.facts.get("toggles")).get("bell", True)
   l = L().add(" ", None, GREY)
   if ctx.nf:
-    l.add(_gi(ctx, "bell"), "yellow" if on else "overlay0", GREY, "b")
-    l.add("bell", "subtext1" if on else "overlay0", GREY, "" if on else "s")
+    l.add(_gi(ctx, "bell"), "warn" if on else "fg_faint", GREY, "b")
+    l.add("bell", "fg_dim" if on else "fg_faint", GREY, "" if on else "s")
   else:
-    l.add("bell", "yellow" if on else "overlay0", GREY, "b" if on else "bs")
+    l.add("bell", "warn" if on else "fg_faint", GREY, "b" if on else "bs")
   return l.add(" ", None, GREY)
 
 
@@ -1120,14 +1121,14 @@ def footer_spans(ctx, w, mode="popup"):
   pills = [("est", _est_pill(ctx, wide)), ("bell", _bell_pill(ctx))]
   groups = [[(None, _total_pill(ctx))], pills]
   if wide:
-    groups.append([(None, L().add(" " + _gi(ctx, "faces") + "faces ", "subtext0", GREY))])
+    groups.append([(None, L().add(" " + _gi(ctx, "faces") + "faces ", "fg_dim", GREY))])
   l, spans = L(), []
   for g in groups:
     gw = sum(p.w for _, p in g) + len(g) - 1
     if l.w + (3 if l.w else 0) + gw > w:
       continue
     if l.w:
-      l.add(" " + glyphs.STRUCT["vbar"] + " ", "surface1")
+      l.add(" " + glyphs.STRUCT["vbar"] + " ", "surface_2")
     for i, (key, p) in enumerate(g):
       if i:
         l.add(" ")
@@ -1150,7 +1151,7 @@ def _list_rows(ctx, w, avail):
   body = r.lines
   extra = headless_lines(ctx, w)
   if not body and not extra:
-    return [L().add(" no agents", "overlay0", None, "i")][:max(0, avail)]
+    return [L().add(" no agents", "fg_faint", None, "i")][:max(0, avail)]
   if extra and body:
     extra = [L()] + extra
   if len(body) + len(extra) <= avail:
@@ -1183,7 +1184,7 @@ def popup_body(ctx, w, h):
 
 def _box(ctx, w, h):
   inner = popup_body(ctx, w - 2, h - 2)
-  top = L().add("\u256d\u2500", BORDER).add(TITLE, "text", None, "b")
+  top = L().add("\u256d\u2500", BORDER).add(TITLE, "fg", None, "b")
   top.add("\u2500" * (w - top.w - 1), BORDER).add("\u256e", BORDER)
   out = [top]
   for l in inner:
@@ -1194,7 +1195,7 @@ def _box(ctx, w, h):
 
 
 def popup(ctx, w, h, boxed=True):
-  """The popup as a w x h Grid; boxed draws the peach rounded frame and title round the
+  """The popup as a w x h Grid; boxed draws the accent rounded frame and title round the
   w-2 x h-2 inside (what tmux draws in production), unboxed is the inside alone."""
   return Grid.from_lines(_box(ctx, w, h) if boxed else popup_body(ctx, w, h), w, h)
 
@@ -1217,7 +1218,7 @@ def cli_body(ctx, w, h):
   body = []
   for i in range(max(0, n)):
     l = (left[i] if i < len(left) else L()).cut(LIST_W).to(LIST_W)
-    body.append(L().cat(l).add(glyphs.STRUCT["vbar"], "surface1").cat(right[i].cut(rw) if i < len(right) else L()))
+    body.append(L().cat(l).add(glyphs.STRUCT["vbar"], "surface_2").cat(right[i].cut(rw) if i < len(right) else L()))
   lines = top + _fill(body, n) + [_rule(w), footer(ctx, w, "cli")]
   return [l.cut(w) for l in _fill(lines, h)]
 

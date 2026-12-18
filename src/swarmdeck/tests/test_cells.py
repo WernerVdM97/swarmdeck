@@ -33,7 +33,7 @@ class PaletteCase(unittest.TestCase):
     os.makedirs(themes)
     os.makedirs(state)
     with open(os.path.join(themes, "catppuccin-mocha.env"), "w") as f:
-      f.write("red=#f38ba8\nblue=#89b4fa\nbar=#1c1c1c\npeach=#fab387\n")
+      f.write("red=#f38ba8\nblue=#89b4fa\nbg_sunk=#1c1c1c\norange=#fab387\n")
     p = mock.patch.dict(os.environ, {"SWD_PALETTE": os.path.join(themes, "catppuccin-mocha.env"),
                                     "XDG_STATE_HOME": state})
     p.start()
@@ -169,7 +169,7 @@ class HelperTest(unittest.TestCase):
   def test_ramp_returns_palette_names(self):
     self.assertEqual(cells.ramp(96, "lim"), "red")
     self.assertEqual(cells.ramp(95, "lim"), "red")
-    self.assertEqual(cells.ramp(94, "lim"), "maroon")
+    self.assertEqual(cells.ramp(94, "lim"), "rose")
     self.assertEqual(cells.ramp(50, "lim"), "yellow")
     self.assertEqual(cells.ramp(10, "lim"), "teal")
     self.assertEqual(cells.ramp(97, "ctx"), "red")
@@ -482,9 +482,9 @@ class ToAnsiTest(PaletteCase):
 
   def test_flags_and_colours_share_one_sequence_off_then_on_then_colours(self):
     g = Grid(3, 1)
-    g.put(0, 0, "a", "red", "bar", "b")
-    g.put(1, 0, "b", "red", "bar", "")
-    g.put(2, 0, "c", "blue", "bar", "bi")
+    g.put(0, 0, "a", "red", "bg_sunk", "b")
+    g.put(1, 0, "b", "red", "bg_sunk", "")
+    g.put(2, 0, "c", "blue", "bg_sunk", "bi")
     out = cells.to_ansi(g)
     bgp = "48;2;28;28;28"
     self.assertEqual(out, CSI + "0m" + CSI + "1;1H"
@@ -518,10 +518,10 @@ class ToAnsiTest(PaletteCase):
 
   def test_two_names_with_one_colour_are_one_run(self):
     with open(os.environ["SWD_PALETTE"], "a") as f:
-      f.write("twin=#f38ba8\n")
+      f.write("error=#f38ba8\n")
     g = Grid(2, 1)
     g.put(0, 0, "a", "red")
-    g.put(1, 0, "b", "twin")
+    g.put(1, 0, "b", "error")
     self.assertEqual(cells.to_ansi(g), CSI + "0m" + CSI + "1;1H" + RED + "ab" + CSI + "0m")
 
   def test_wide_glyph_continuation_emits_nothing(self):

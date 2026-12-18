@@ -63,24 +63,24 @@ class FactsTest(DashEnv):
 
 
 class PausedFooterTest(LayoutCase):
-  def test_popup_nerd_pill_says_paused_in_red(self):
+  def test_popup_nerd_pill_says_paused_in_error(self):
     f = layout.footer(ctx_with(PAUSED, "nerd"), 62)
     self.assertIn(glyphs.glyph("estimator", "nerd") + " paused 0.22 $/m", text(f))
-    self.assertEqual(cell_style(f, glyphs.glyph("estimator", "nerd"))[0], "red")
-    self.assertEqual(cell_style(f, "paused")[0], "red")
+    self.assertEqual(cell_style(f, glyphs.glyph("estimator", "nerd"))[0], "error")
+    self.assertEqual(cell_style(f, "paused")[0], "error")
 
-  def test_popup_plain_label_is_red(self):
+  def test_popup_plain_label_is_error(self):
     f = layout.footer(ctx_with(PAUSED, "plain"), 62)
     self.assertIn(" est paused 0.22 $/m ", text(f))
-    self.assertEqual(cell_style(f, "est")[0], "red")
-    self.assertEqual(cell_style(f, "paused")[0], "red")
+    self.assertEqual(cell_style(f, "est")[0], "error")
+    self.assertEqual(cell_style(f, "paused")[0], "error")
 
   def test_cli_nerd_shows_today_against_the_cap_and_paused(self):
     f = layout.footer(ctx_with(PAUSED, "nerd"), 132, "cli")
     gl = lambda k: glyphs.glyph(k, "nerd")
     self.assertIn(gl("estimator") + " estimator 0.05/0.05 $/d paused 0.22 $/m", text(f))
-    self.assertEqual(cell_style(f, gl("estimator"))[0], "red")
-    self.assertEqual(cell_style(f, "paused")[0], "red")
+    self.assertEqual(cell_style(f, gl("estimator"))[0], "error")
+    self.assertEqual(cell_style(f, "paused")[0], "error")
 
   def test_cli_plain(self):
     f = layout.footer(ctx_with(PAUSED, "plain"), 132, "cli")
@@ -97,11 +97,11 @@ class PausedFooterTest(LayoutCase):
     f = layout.footer(ctx_with(OK, "plain"), 132, "cli")
     self.assertIn(" estimator 0.01/0.05 $/d 0.22 $/m ", text(f))
     self.assertNotIn("paused", text(f))
-    self.assertEqual(cell_style(f, "estimator")[0], "green")
+    self.assertEqual(cell_style(f, "estimator")[0], "ok")
 
   def test_an_estimator_toggled_off_is_struck_not_paused(self):
     f = layout.footer(ctx_with(PAUSED, "plain", {"est": False, "bell": True}), 62)
-    self.assertEqual(cell_style(f, "est")[0], "overlay0")
+    self.assertEqual(cell_style(f, "est")[0], "fg_faint")
     self.assertIn("s", cell_style(f, "est")[2])
     self.assertNotIn("paused", text(f))
 

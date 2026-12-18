@@ -1,10 +1,11 @@
-"""Named colours and roles. A palette file is optional; Catppuccin Mocha is built in.
+"""Hue and role names (spec 2.3) to hex. A palette file is optional; Catppuccin Mocha is built in.
 
-The path comes from $SWD_PALETTE or the `palette` config key. The file is parsed, never
-executed: `name=#rrggbb` and `name = "#rrggbb"` lines count, `#` starts a comment line,
-`mode=dark|light` is read, anything else is ignored. Roles (spec: bg_sunk, fg, accent, ...)
-are taken from the file when present, else derived from its Catppuccin names, else from the
-built-in default. A missing or unreadable file means the built-in palette.
+The path comes from $SWD_PALETTE or the `palette` config key, else the current huemax theme
+(`$XDG_STATE_HOME/huemax/current/palette.env`). The file is parsed, never executed:
+`name=#rrggbb` and `name = "#rrggbb"` lines count, `#` starts a comment line, `mode=dark|light`
+is read, anything else is ignored. A name comes from the file, else from the file's
+Catppuccin name for it, else from the built-in palette. A missing or unreadable file means the
+built-in palette.
 """
 import os
 import re
@@ -16,24 +17,42 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _cache = {}
 _conf = {}
 
-# Catppuccin Mocha, plus `bar`: the flat statusline background (p10k colour 234), not Catppuccin.
+HUES = ("red", "coral", "orange", "amber", "yellow", "lime", "green", "teal", "cyan", "sky",
+        "blue", "indigo", "purple", "magenta", "pink", "rose")
+ROLES = ("bg_sunk", "bg", "surface_1", "surface_2", "surface_3", "border", "fg", "fg_dim",
+         "fg_mute", "fg_faint", "on_accent", "accent", "ok", "warn", "error", "info", "muted")
+
+# huemax's catppuccin-mocha, resolved
 BUILTIN = {
-  "rosewater": "#f5e0dc", "flamingo": "#f2cdcd", "pink": "#f5c2e7", "mauve": "#cba6f7",
-  "red": "#f38ba8", "maroon": "#eba0ac", "peach": "#fab387", "yellow": "#f9e2af",
-  "green": "#a6e3a1", "teal": "#94e2d5", "sky": "#89dceb", "sapphire": "#74c7ec",
-  "blue": "#89b4fa", "lavender": "#b4befe", "text": "#cdd6f4", "subtext1": "#bac2de",
-  "subtext0": "#a6adc8", "overlay2": "#9399b2", "overlay1": "#7f849c", "overlay0": "#6c7086",
-  "surface2": "#585b70", "surface1": "#45475a", "surface0": "#313244", "base": "#1e1e2e",
-  "mantle": "#181825", "crust": "#11111b", "bar": "#1c1c1c",
+  "red": "#f38ba8", "coral": "#f2cdcd", "orange": "#fab387", "amber": "#facb97",
+  "yellow": "#f9e2af", "lime": "#d8e29d", "green": "#a6e3a1", "teal": "#94e2d5",
+  "cyan": "#89dceb", "sky": "#74c7ec", "blue": "#89b4fa", "indigo": "#b4befe",
+  "purple": "#cba6f7", "magenta": "#e4b3ee", "pink": "#f5c2e7", "rose": "#eba0ac",
+  "bg_sunk": "#181825", "bg": "#1e1e2e", "surface_1": "#313244", "surface_2": "#45475a",
+  "surface_3": "#585b70", "border": "#6c7086", "fg": "#cdd6f4", "fg_dim": "#a6adc8",
+  "fg_mute": "#7f849c", "fg_faint": "#6c7086", "on_accent": "#11111b", "accent": "#fab387",
+  "ok": "#a6e3a1", "warn": "#f9e2af", "error": "#f38ba8", "info": "#74c7ec", "muted": "#7f849c",
 }
 
-# role -> the Catppuccin name it comes from
-ROLES = {
-  "bg_sunk": "mantle", "bg": "base", "surface_1": "surface0", "surface_2": "surface1",
-  "surface_3": "surface2", "border": "overlay0", "fg": "text", "fg_dim": "subtext0",
-  "fg_mute": "overlay1", "on_accent": "crust", "accent": "peach", "ok": "green",
-  "warn": "yellow", "error": "red", "info": "sapphire", "muted": "overlay1",
+# name -> the Catppuccin names it is read from, first found wins (spec 2.3). `bar` is not
+# Catppuccin: a flat statusline ground some palette files add.
+FROM_CATPPUCCIN = {
+  "red": ("red",), "coral": ("flamingo",), "orange": ("peach",), "yellow": ("yellow",),
+  "green": ("green",), "teal": ("teal",), "cyan": ("sky",), "sky": ("sapphire",),
+  "blue": ("blue",), "indigo": ("lavender",), "purple": ("mauve",), "pink": ("pink",),
+  "rose": ("maroon",),
+  "bg_sunk": ("bar", "mantle"), "bg": ("base",), "surface_1": ("surface0",),
+  "surface_2": ("surface1",), "surface_3": ("surface2",), "border": ("overlay0",),
+  "fg": ("text",), "fg_dim": ("subtext0",), "fg_mute": ("overlay1",), "fg_faint": ("overlay0",),
+  "on_accent": ("crust",), "accent": ("peach",), "ok": ("green",), "warn": ("yellow",),
+  "error": ("red",), "info": ("sapphire",), "muted": ("overlay1",),
 }
+
+# Any of these in a file makes it a Catppuccin file, whose `sky` is our cyan.
+_CATPPUCCIN_ONLY = frozenset((
+  "rosewater", "flamingo", "mauve", "maroon", "peach", "sapphire", "lavender", "text",
+  "subtext1", "subtext0", "overlay2", "overlay1", "overlay0", "surface2", "surface1",
+  "surface0", "base", "mantle", "crust", "bar"))
 
 
 def _configured():
@@ -51,12 +70,20 @@ def _configured():
   return _conf[key]
 
 
+def huemax_path():
+  """Where the current huemax theme's palette lives. A relative XDG_STATE_HOME is invalid by
+  the XDG spec, so it is ignored, as huemax does."""
+  state = os.environ.get("XDG_STATE_HOME", "")
+  if not os.path.isabs(state):
+    state = os.path.join(os.path.expanduser("~"), ".local", "state")
+  return os.path.join(state, "huemax", "current", "palette.env")
+
+
 def palette_path():
-  """The configured palette file, or None when none is set or it is not readable."""
+  """The palette file in use, or None for the built-in one. A file that is set but not
+  readable means the built-in palette, not the huemax one."""
   path = os.environ.get("SWD_PALETTE") or _configured()
-  if not path:
-    return None
-  path = os.path.expanduser(path)
+  path = os.path.expanduser(path) if path else huemax_path()
   return path if os.path.isfile(path) and os.access(path, os.R_OK) else None
 
 
@@ -85,13 +112,18 @@ def _parse(text):
   return out, mode
 
 
-def _merge(file_names):
-  out = dict(BUILTIN)
-  out.update(file_names)
-  for role, cat in ROLES.items():
-    if role in file_names:
+def _merge(names):
+  ours, catp = dict(names), dict(names)
+  if _CATPPUCCIN_ONLY.intersection(names):
+    ours.pop("sky", None)
+  else:
+    catp.pop("sky", None)
+  out = {}
+  for name in BUILTIN:
+    if name in ours:
+      out[name] = ours[name]
       continue
-    out[role] = file_names.get(cat) or BUILTIN[cat]
+    out[name] = next((catp[c] for c in FROM_CATPPUCCIN.get(name, ()) if c in catp), BUILTIN[name])
   return out
 
 
@@ -115,7 +147,7 @@ def _read():
 
 
 def load():
-  """name -> '#rrggbb': the palette's names and roles, gaps filled from the built-in one."""
+  """hue or role -> '#rrggbb' for the active palette."""
   return _read()[0]
 
 

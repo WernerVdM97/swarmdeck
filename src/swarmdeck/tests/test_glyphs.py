@@ -48,16 +48,16 @@ class StateGlyphTest(unittest.TestCase):
     self.assertEqual(glyphs.state_glyph("bogus", "plain"), "-")
 
   def test_state_colours(self):
-    # waiting is yellow because peach is the current tab (ux.md round 2)
+    # waiting is warn because accent is the current tab (ux.md round 2)
     c = glyphs.STATE_COLOUR
-    self.assertEqual(c["waiting"], "yellow")
-    self.assertEqual(c["error"], "red")
-    self.assertEqual(c["done"], "green")
+    self.assertEqual(c["waiting"], "warn")
+    self.assertEqual(c["error"], "error")
+    self.assertEqual(c["done"], "ok")
     self.assertEqual(c["running"], "blue")
-    self.assertEqual(c["quiet"], "overlay2")
-    self.assertEqual(c["spawned"], "lavender")  # a new session, plus_circle_outline
-    self.assertEqual(c["idle"], "overlay0")
-    self.assertNotIn("peach", c.values())
+    self.assertEqual(c["quiet"], "muted")
+    self.assertEqual(c["spawned"], "purple")  # a new session, plus_circle_outline
+    self.assertEqual(c["idle"], "fg_faint")
+    self.assertNotIn("accent", c.values())
 
   def test_state_glyph_is_one_cell(self):
     for tier in ("nerd", "plain"):

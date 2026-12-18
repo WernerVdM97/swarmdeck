@@ -23,7 +23,7 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 | `estimator_model` | `haiku` | model alias handed to `claude -p --model` |
 | `estimator_ticks` | `5` | tool calls between grades |
 | `estimator_minutes` | `2` | minutes between grades while running |
-| `palette` | empty | path to a palette file; empty uses the built-in Catppuccin Mocha |
+| `palette` | empty | path to a palette file; empty uses the current huemax theme, else the built-in Catppuccin Mocha |
 | `jira_projects` | empty | Jira project keys that count (`AB,CD`); empty takes any `KEY-123`, so text such as `UTF-8` can show up as a key |
 
 ## Environment
@@ -37,27 +37,41 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 
 ## Palette
 
-swarmdeck draws with a built-in Catppuccin Mocha palette and needs no theme file. To use your own, point `palette` (or `SWD_PALETTE`) at a file of `name=#rrggbb` lines. `#` starts a comment line, unknown keys are ignored, and `mode=dark` or `mode=light` is read. Lines like `name = "#rrggbb"` work too, so an Omarchy `colors.toml` can be used as it is.
+swarmdeck draws with the shared colour names: 16 hues and 17 roles, the same ones tmux-onebar and nocap use. Without a `palette` key or `SWD_PALETTE` it reads the current [huemax](https://github.com/WernerVdM97/hue-maxxing) theme, `${XDG_STATE_HOME:-~/.local/state}/huemax/current/palette.env`, so `huemax set <name>` recolours swd on its next frame. Without huemax it uses Catppuccin Mocha. A palette that is set but not readable means Catppuccin Mocha, not huemax.
 
-Every palette resolves to the Catppuccin names plus the roles below. A file may define the roles itself; otherwise each role is taken from the Catppuccin name in the file, and anything still missing comes from the built-in palette. The dashboard itself still draws with the Catppuccin names, so a palette that only defines roles recolours what reads roles, not yet the dashboard.
+A palette file holds `name=#rrggbb` lines. `#` starts a comment line, unknown names are ignored, and `mode=dark` or `mode=light` is read. Lines like `name = "#rrggbb"` work too, so an Omarchy `colors.toml` can be used as it is. A name missing from the file is read from its Catppuccin name when the file has one (last column), else taken from the built-in palette. In a file with Catppuccin names, `sky` is Catppuccin's sky, our `cyan`.
 
-| Role | Meaning | Catppuccin name |
+| Hue | Catppuccin | Hue | Catppuccin |
+| --- | --- | --- | --- |
+| `red` | `red` | `cyan` | `sky` |
+| `coral` | `flamingo` | `sky` | `sapphire` |
+| `orange` | `peach` | `blue` | `blue` |
+| `amber` | | `indigo` | `lavender` |
+| `yellow` | `yellow` | `purple` | `mauve` |
+| `lime` | | `magenta` | |
+| `green` | `green` | `pink` | `pink` |
+| `teal` | `teal` | `rose` | `maroon` |
+
+| Role | Meaning | Catppuccin |
 | --- | --- | --- |
-| `bg_sunk` | the bar strip | `mantle` |
+| `bg_sunk` | the bar strip | `bar` if set, else `mantle` |
 | `bg` | background | `base` |
-| `surface_1` | text blocks | `surface0` |
-| `surface_2` | | `surface1` |
+| `surface_1` | text blocks, pill grounds | `surface0` |
+| `surface_2` | rules, rails, tab face blocks | `surface1` |
 | `surface_3` | selection and borders only | `surface2` |
 | `border` | | `overlay0` |
 | `fg` | main text | `text` |
 | `fg_dim` | secondary text | `subtext0` |
-| `fg_mute` | hints, skeletons | `overlay1` |
-| `on_accent` | text on an accent block | `crust` |
-| `accent` | identity colour | `peach` |
-| `ok` | | `green` |
-| `warn` | | `yellow` |
-| `error` | | `red` |
-| `info` | | `sapphire` |
-| `muted` | inactive state | `overlay1` |
+| `fg_mute` | hints, units | `overlay1` |
+| `fg_faint` | placeholders, idle, empty values | `overlay0` |
+| `on_accent` | text on a coloured fill | `crust` |
+| `accent` | the popup frame and the current tab | `peach` |
+| `ok` | done | `green` |
+| `warn` | waiting | `yellow` |
+| `error` | error | `red` |
+| `info` | links | `sapphire` |
+| `muted` | quiet | `overlay1` |
+
+Agent states draw in `warn`, `error`, `ok`, `muted`, `blue` (running), `purple` (spawned) and `fg_faint` (idle). Gauges, effort levels and session faces use hues.
 
 `swd doctor` says whether the palette file is readable.

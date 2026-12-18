@@ -18,10 +18,10 @@ MAX_DAYS_SHOWN = 7
 MIN_NAME = 18
 MAX_NAME = 26
 
-MUTED = "overlay0"
-VALUE = "text"
-SPARK = "subtext0"
-BAD = "red"
+MUTED = "fg_faint"
+VALUE = "fg"
+SPARK = "fg_dim"
+BAD = "error"
 
 
 # ---------- formatting ----------

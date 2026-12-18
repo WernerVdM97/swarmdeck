@@ -175,7 +175,7 @@ class SegmentTest(Base):
     self.put("waiting\n!1 >2\n")
     rc, out, err = self.run_seg()
     self.assertEqual((rc, err), (0, ""))
-    self.assertEqual(out, "tile|30|right|yellow|%s|!1 >2\n" % glyphs.glyph("swd", "nerd"))
+    self.assertEqual(out, "tile|30|right|warn|%s|!1 >2\n" % glyphs.glyph("swd", "nerd"))
 
   def test_plain_icons_use_the_word(self):
     self.put("running\n>1\n")
@@ -185,7 +185,7 @@ class SegmentTest(Base):
     for st in state.URGENCY:
       self.put("%s\n.1\n" % st)
       hue = self.run_seg()[1].split("|")[3]
-      self.assertEqual(hue, integration.onebar_name(glyphs.STATE_COLOUR[st]), st)
+      self.assertEqual(hue, glyphs.STATE_COLOUR[st], st)
 
   def test_headless_only_shows_the_state_word(self):
     self.put("running\n\n")
@@ -208,13 +208,13 @@ class SegmentTest(Base):
     with open(os.path.join(other, "rollup"), "w") as f:
       f.write("done\n✓ 1\n".replace("✓", "v"))
     rc, out, err = self.run_seg(env={"SWD_STATE_DIR": "", "XDG_STATE_HOME": os.path.join(self.tmp, "xdg")})
-    self.assertEqual(out.split("|")[3], "green")
+    self.assertEqual(out.split("|")[3], "ok")
 
   def test_the_listed_hues_are_names_nocap_knows(self):
     text = integration.nocap_segment()
     import re
     hues = set(re.findall(r"hue=([a-z_]+)", text))
-    self.assertLessEqual(hues, {"yellow", "red", "green", "muted", "blue", "indigo", "fg_faint", "accent"})
+    self.assertLessEqual(hues, {"warn", "error", "ok", "muted", "blue", "purple", "fg_faint", "accent"})
 
 
 if __name__ == "__main__":

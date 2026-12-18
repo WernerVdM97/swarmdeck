@@ -127,15 +127,15 @@ class GoldenTest(LayoutCase):
       for line in layout.popup_body(sample_ctx(tier), w, h):
         self.assertLessEqual(line.w, w, text(line))
 
-  def test_boxed_frame_is_peach_with_title(self):
+  def test_boxed_frame_is_accent_with_title(self):
     grid = layout.popup(sample_ctx("nerd"), 64, 30)
     top = grid.row(0)
     self.assertEqual(grid.rows()[0][:7], "\u256d\u2500 swd ")
-    self.assertEqual(top[0].fg, "peach")
-    self.assertEqual(top[3].fg, "text")
+    self.assertEqual(top[0].fg, "accent")
+    self.assertEqual(top[3].fg, "fg")
     self.assertTrue(top[3].fl & cells.BOLD)
     self.assertEqual(grid.row(15)[0].ch, "\u2502")
-    self.assertEqual(grid.row(15)[0].fg, "peach")
+    self.assertEqual(grid.row(15)[0].fg, "accent")
 
   def test_body_is_the_inside_of_the_box(self):
     inside = layout.popup_body(sample_ctx("nerd"), 62, 28)
@@ -166,9 +166,9 @@ class HeaderTest(LayoutCase):
   def test_limit_pill_head_is_ramp_coloured_on_dark(self):
     (h,) = layout.header(sample_ctx("plain"), 62)
     fg, bg, fl = cell_style(h, "5h 42%")
-    self.assertEqual((fg, bg), ("bar", cells.ramp(42, "lim")))
+    self.assertEqual((fg, bg), ("on_accent", cells.ramp(42, "lim")))
     self.assertIn("b", fl)
-    self.assertEqual(cell_style(h, "2.1h")[1], "surface0")
+    self.assertEqual(cell_style(h, "2.1h")[1], "surface_1")
 
   def test_missing_facts_keep_dim_placeholders(self):
     (h,) = layout.header(ctx_of([rec("1", "running")], facts={"clock": "09:05"}), 62)
@@ -176,7 +176,7 @@ class HeaderTest(LayoutCase):
     self.assertTrue(t.endswith(" 09:05 "))
     self.assertEqual(t.count(layout.DASH), 2)  # both limit pills hold their place
     self.assertIn(glyphs.SPARK[0] * layout.SPARK_DAYS, t)
-    self.assertEqual(cell_style(h, glyphs.SPARK[0])[0], "surface1")
+    self.assertEqual(cell_style(h, glyphs.SPARK[0])[0], "surface_2")
     self.assertEqual(h.w, 62)
 
   def test_clock_defaults_to_now(self):
@@ -226,7 +226,7 @@ class HeaderTest(LayoutCase):
     for st in layout.COUNT_STATES:
       self.assertIn(glyphs.state_glyph(st, "nerd"), t)
     self.assertRegex(t, glyphs.state_glyph("waiting", "nerd") + r"\s+0 ")
-    self.assertEqual(cell_style(h, glyphs.state_glyph("waiting", "nerd"))[0], "overlay0")
+    self.assertEqual(cell_style(h, glyphs.state_glyph("waiting", "nerd"))[0], "fg_faint")
 
   def test_a_new_session_counts_as_idle(self):
     (h,) = layout.header(ctx_of([rec("1", "spawned"), rec("2", "idle")]), 132, mode="cli")
@@ -256,9 +256,9 @@ class StripTest(LayoutCase):
 
   def test_strip_is_yellow_with_dark_bold_text(self):
     (s, _) = layout.strip(ctx_of([rec("1", "waiting", label="ask")]), 62)
-    self.assertEqual(s.bg, "yellow")
+    self.assertEqual(s.bg, "warn")
     fg, bg, fl = cell_style(s, "ask")
-    self.assertEqual(fg, "bar")
+    self.assertEqual(fg, "on_accent")
     self.assertIn("b", fl)
 
   def test_extras_show_when_they_fit(self):
@@ -307,7 +307,7 @@ class RowTest(LayoutCase):
     self.assertNotIn("feat/x", text(l2))
     fg, _, fl = cell_style(l2, "wt-x")
     self.assertIn("i", fl)
-    self.assertEqual(fg, "overlay1")
+    self.assertEqual(fg, "fg_mute")
 
   def test_git_from_facts(self):
     facts = {"git": {"1": {"branch": "develop"}}}
@@ -340,8 +340,8 @@ class RowTest(LayoutCase):
 
   def test_loop_and_drift_flag_colours(self):
     l2 = self.lines([rec("1", "running", loop=3, drift=1)])[1]
-    self.assertEqual(cell_style(l2, glyphs.glyph("loop", "nerd"))[0], "maroon")
-    self.assertEqual(cell_style(l2, glyphs.glyph("drift", "nerd"))[0], "peach")
+    self.assertEqual(cell_style(l2, glyphs.glyph("loop", "nerd"))[0], "rose")
+    self.assertEqual(cell_style(l2, glyphs.glyph("drift", "nerd"))[0], "orange")
     self.assertIn("b", cell_style(l2, glyphs.glyph("loop", "nerd"))[2])
 
   def test_cold_cache_warning_nerd_only_and_within_ten_minutes(self):
@@ -353,18 +353,18 @@ class RowTest(LayoutCase):
     plain = text(self.lines([rec("1", "running")], tier="plain", facts=facts)[1])
     self.assertNotIn("8m", plain)
 
-  def test_cold_cache_is_sky_bold(self):
+  def test_cold_cache_is_cyan_bold(self):
     facts = {"cache": {"1": {"expires": NOW + 480}}}
     l2 = self.lines([rec("1", "running")], facts=facts)[1]
     fg, _, fl = cell_style(l2, "8m")
-    self.assertEqual(fg, "sky")
+    self.assertEqual(fg, "cyan")
     self.assertIn("b", fl)
 
   def test_count_prefers_measured_then_italic_estimate(self):
     l = self.lines([rec("1", "running", progress="3/7", estimate=40)])[1]
     self.assertIn("3/7", text(l))
     self.assertNotIn("40%", text(l))
-    self.assertEqual(cell_style(l, "3/7")[0], "subtext0")
+    self.assertEqual(cell_style(l, "3/7")[0], "fg_dim")
     l = self.lines([rec("1", "running", estimate=40)])[1]
     self.assertIn("40%", text(l))
     self.assertIn("i", cell_style(l, "40%")[2])
@@ -376,9 +376,9 @@ class RowTest(LayoutCase):
     l = self.lines([rec("1", "running", progress="3/7")])[1]
     self.assertIn(glyphs.glyph("tasks", "nerd") + " 3/7", text(l))
 
-  def test_done_count_is_green(self):
+  def test_done_count_is_ok(self):
     l = self.lines([rec("1", "done", progress="4/4")])[1]
-    self.assertEqual(cell_style(l, "4/4")[0], "green")
+    self.assertEqual(cell_style(l, "4/4")[0], "ok")
 
   def test_no_progress_means_an_empty_count_slot(self):
     l = text(self.lines([rec("1", "running")], tier="plain")[1])
@@ -390,10 +390,10 @@ class RowTest(LayoutCase):
       self.assertEqual(layout.fmt_age(age), want)
     self.assertEqual(layout.fmt_age(-3), "0s")
 
-  def test_waiting_timer_is_yellow_bold(self):
+  def test_waiting_timer_is_warn_bold(self):
     l = self.lines([rec("1", "waiting", 120)])[1]
     fg, _, fl = cell_style(l, "2m")
-    self.assertEqual(fg, "yellow")
+    self.assertEqual(fg, "warn")
     self.assertIn("b", fl)
 
   def test_long_title_is_cut_with_an_ellipsis_inside_the_width(self):
@@ -423,7 +423,7 @@ class RowTest(LayoutCase):
     l1 = self.lines([rec("1", "waiting", repo="acmepc")])[0]
     t = text(l1)
     self.assertTrue(t.startswith(" " + faces.face("acmepc", "nerd") + " " + glyphs.state_glyph("waiting", "nerd") + " "))
-    self.assertEqual(cell_style(l1, glyphs.state_glyph("waiting", "nerd"))[0], "yellow")
+    self.assertEqual(cell_style(l1, glyphs.state_glyph("waiting", "nerd"))[0], "warn")
     self.assertIn("b", cell_style(l1, glyphs.state_glyph("waiting", "nerd"))[2])
 
   def test_plain_tier_uses_greek_faces_and_ascii_states(self):
@@ -477,11 +477,11 @@ class SelectionTest(LayoutCase):
   def test_selected_row_has_mark_and_grey_ground(self):
     recs = [rec("1", "running", window="1"), rec("2", "running", window="2")]
     lines = layout.agent_list(ctx_of(recs, selected="2"), 62).lines
-    self.assertEqual(lines[2].bg, "surface0")
-    self.assertEqual(lines[3].bg, "surface0")
+    self.assertEqual(lines[2].bg, "surface_1")
+    self.assertEqual(lines[3].bg, "surface_1")
     self.assertIsNone(lines[0].bg)
     self.assertTrue(text(lines[2]).startswith(MARK))
-    self.assertEqual(cell_style(lines[2], MARK)[0], "text")
+    self.assertEqual(cell_style(lines[2], MARK)[0], "fg")
     self.assertTrue(text(lines[0]).startswith(" "))
 
   def test_no_selection_marks_nothing(self):
@@ -555,9 +555,9 @@ class TreeTest(LayoutCase):
     self.assertIn(glyphs.state_glyph("done", "nerd") + " job 1  Explore", t)
     self.assertTrue(t.endswith("\U000F051B 1m"))
     self.assertEqual(l.w, 62)
-    self.assertEqual(cell_style(l, TREE_MID)[0], "surface2")
-    self.assertEqual(cell_style(l, "job 1")[0], "overlay1")  # finished: dimmer
-    self.assertEqual(cell_style(l, "Explore")[0], "overlay0")
+    self.assertEqual(cell_style(l, TREE_MID)[0], "surface_3")
+    self.assertEqual(cell_style(l, "job 1")[0], "fg_mute")  # finished: dimmer
+    self.assertEqual(cell_style(l, "Explore")[0], "fg_faint")
     self.assertIn("i", cell_style(l, "Explore")[2])
 
   def test_sub_row_progress_sits_in_the_parents_count_slot(self):
@@ -658,7 +658,7 @@ class EmptyAndPopupTest(LayoutCase):
   def test_empty_state_is_muted(self):
     body = layout.popup_body(ctx_of([], tier="plain"), 62, 10)
     row = next(l for l in body if "no agents" in text(l))
-    self.assertEqual(cell_style(row, "no agents")[0], "overlay0")
+    self.assertEqual(cell_style(row, "no agents")[0], "fg_faint")
 
   def test_empty_ctx_with_no_facts_does_not_crash(self):
     grid = layout.popup(ctx_of([]), 64, 30)
@@ -704,25 +704,25 @@ class EmptyAndPopupTest(LayoutCase):
     s = sample()
     s["facts"]["toggles"] = {"est": False, "bell": True}
     plain = layout.footer(layout.Ctx(s["records"], facts=s["facts"], tier="plain", now=NOW), 62)
-    self.assertEqual(cell_style(plain, "est")[0], "overlay0")
+    self.assertEqual(cell_style(plain, "est")[0], "fg_faint")
     self.assertIn("s", cell_style(plain, "est")[2])
-    self.assertEqual(cell_style(plain, "bell")[0], "yellow")
+    self.assertEqual(cell_style(plain, "bell")[0], "warn")
     self.assertNotIn("s", cell_style(plain, "bell")[2])
     nerd = layout.footer(layout.Ctx(s["records"], facts=s["facts"], tier="nerd", now=NOW), 62)
-    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "overlay0")
+    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "fg_faint")
     self.assertIn("s", cell_style(nerd, "0.22")[2])
-    self.assertEqual(cell_style(nerd, "bell")[0], "subtext1")
+    self.assertEqual(cell_style(nerd, "bell")[0], "fg_dim")
     s["facts"]["toggles"] = {"est": True, "bell": False}
     nerd = layout.footer(layout.Ctx(s["records"], facts=s["facts"], tier="nerd", now=NOW), 62)
-    self.assertEqual(cell_style(nerd, glyphs.glyph("bell", "nerd"))[0], "overlay0")
+    self.assertEqual(cell_style(nerd, glyphs.glyph("bell", "nerd"))[0], "fg_faint")
     self.assertIn("s", cell_style(nerd, "bell")[2])
-    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "green")
+    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "ok")
 
-  def test_a_paused_estimator_is_red(self):
+  def test_a_paused_estimator_is_error(self):
     s = sample()
     s["facts"]["estimator"]["paused"] = True
     nerd = layout.footer(layout.Ctx(s["records"], facts=s["facts"], tier="nerd", now=NOW), 62)
-    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "red")
+    self.assertEqual(cell_style(nerd, glyphs.glyph("estimator", "nerd"))[0], "error")
     self.assertIn(" paused", text(nerd))
 
   def test_footer_without_facts_keeps_every_pill_in_place(self):
@@ -776,18 +776,18 @@ class DetailTest(LayoutCase):
 
   def test_progress_pill_is_grey_with_italic_estimate_and_bold_count(self):
     pill = self.lines()[1]
-    self.assertEqual(cell_style(pill, "45%"), ("subtext0", "surface0", "i"))
-    self.assertEqual(cell_style(pill, "3/7"), ("text", "surface0", "b"))
-    self.assertEqual(cell_style(pill, glyphs.glyph("tasks", "nerd"))[1], "surface0")
+    self.assertEqual(cell_style(pill, "45%"), ("fg_dim", "surface_1", "i"))
+    self.assertEqual(cell_style(pill, "3/7"), ("fg", "surface_1", "b"))
+    self.assertEqual(cell_style(pill, glyphs.glyph("tasks", "nerd"))[1], "surface_1")
 
   def test_pill_text_in_the_plain_tier(self):
     pill = self.lines(tier="plain")[1]
     self.assertTrue(text(pill).startswith("  45% 3/7  \u2192 fix the ordering test"))
 
-  def test_done_agent_shows_no_estimate_and_a_green_count(self):
+  def test_done_agent_shows_no_estimate_and_an_ok_count(self):
     pill = self.lines(rec={"state": "done", "progress": "7/7", "estimate": 100})[1]
     self.assertNotIn("%", text(pill))
-    self.assertEqual(cell_style(pill, "7/7")[0], "green")
+    self.assertEqual(cell_style(pill, "7/7")[0], "ok")
 
   def test_estimate_alone_and_count_alone(self):
     self.assertIn(" 45% ", text(self.lines(rec={"progress": None})[1]))
@@ -816,16 +816,16 @@ class DetailTest(LayoutCase):
     done = next(l for l in ls if "state store" in text(l))
     cur = next(l for l in ls if "ledger" in text(l))
     todo = next(l for l in ls if "tests" in text(l))
-    self.assertEqual(cell_style(done, "\u2503")[0], "green")
-    self.assertEqual(cell_style(done, "state store")[0], "subtext0")
-    self.assertEqual(cell_style(cur, "ledger"), ("text", None, "b"))
+    self.assertEqual(cell_style(done, "\u2503")[0], "ok")
+    self.assertEqual(cell_style(done, "state store")[0], "fg_dim")
+    self.assertEqual(cell_style(cur, "ledger"), ("fg", None, "b"))
     self.assertEqual(cell_style(cur, "\u2503")[0], "blue")
-    self.assertEqual(cell_style(todo, "tests")[0], "overlay0")
-    self.assertEqual(cell_style(todo, "\u2502")[0], "surface1")
+    self.assertEqual(cell_style(todo, "tests")[0], "fg_faint")
+    self.assertEqual(cell_style(todo, "\u2502")[0], "surface_2")
 
-  def test_waiting_current_step_is_yellow(self):
+  def test_waiting_current_step_is_warn(self):
     cur = next(l for l in self.lines(rec={"state": "waiting"}) if "ledger" in text(l))
-    self.assertEqual(cell_style(cur, "\u2503")[0], "yellow")
+    self.assertEqual(cell_style(cur, "\u2503")[0], "warn")
 
   def test_activity_sits_under_the_current_step(self):
     ls = self.lines(rec={"tool": "bash", "tool_since": NOW - 62})
@@ -836,9 +836,9 @@ class DetailTest(LayoutCase):
   def test_activity_per_state(self):
     waiting = self.lines(rec={"state": "waiting", "why": "question: A4 or letter?"})
     self.assertTrue(any("question: A4 or letter?" in text(l) for l in waiting))
-    self.assertEqual(cell_style(next(l for l in waiting if "A4" in text(l)), "A4")[0], "yellow")
+    self.assertEqual(cell_style(next(l for l in waiting if "A4" in text(l)), "A4")[0], "warn")
     err = self.lines(rec={"state": "error", "why": "rate limit"})
-    self.assertEqual(cell_style(next(l for l in err if "rate limit" in text(l)), "rate limit")[0], "red")
+    self.assertEqual(cell_style(next(l for l in err if "rate limit" in text(l)), "rate limit")[0], "error")
     quiet = self.lines(rec={"state": "quiet"})
     q = next(l for l in quiet if "no events for 4m" in text(l))
     self.assertEqual(cell_style(q, "no events")[2], "i")
@@ -872,9 +872,9 @@ class DetailTest(LayoutCase):
     n = len(self.lines())
     fold = next(l for l in layout.detail(detail_ctx("nerd", [rich()], rich_facts()), "1", 62, n - 1)
                 if "2 done" in text(l))
-    self.assertEqual(cell_style(fold, "2 done")[0], "subtext0")
+    self.assertEqual(cell_style(fold, "2 done")[0], "fg_dim")
     self.assertEqual(cell_style(fold, "state store")[2], "i")
-    self.assertEqual(cell_style(fold, "state store")[0], "overlay0")
+    self.assertEqual(cell_style(fold, "state store")[0], "fg_faint")
 
   def test_fold_only_covers_leading_done_steps(self):
     ms = [{"label": "a", "done": True}, {"label": "b", "done": False}, {"label": "c", "done": True},
@@ -932,10 +932,10 @@ class DetailTest(LayoutCase):
     loop = next(l for l in ls if "pytest" in text(l))
     drift = next(l for l in ls if "migrations" in text(l))
     self.assertEqual(text(loop), " " + glyphs.glyph("loop", "nerd") + " bash: pytest -x failed 4 times")
-    self.assertEqual(cell_style(loop, glyphs.glyph("loop", "nerd")), ("maroon", None, "b"))
-    self.assertEqual(cell_style(loop, "pytest")[0], "maroon")
-    self.assertEqual(cell_style(drift, glyphs.glyph("drift", "nerd")), ("peach", None, "b"))
-    self.assertEqual(cell_style(drift, "migrations")[0], "peach")
+    self.assertEqual(cell_style(loop, glyphs.glyph("loop", "nerd")), ("rose", None, "b"))
+    self.assertEqual(cell_style(loop, "pytest")[0], "rose")
+    self.assertEqual(cell_style(drift, glyphs.glyph("drift", "nerd")), ("orange", None, "b"))
+    self.assertEqual(cell_style(drift, "migrations")[0], "orange")
     rows = texts(ls)
     self.assertLess(rows.index(text(loop)), rows.index(text(drift)))
 
@@ -950,7 +950,7 @@ class DetailTest(LayoutCase):
     self.assertIn("approval", rows[i] + rows[i + 1])
     for l in ls:
       self.assertLessEqual(l.w, 62)
-    self.assertEqual(cell_style(ls[i + 1], rows[i + 1].split()[0])[0], "peach")
+    self.assertEqual(cell_style(ls[i + 1], rows[i + 1].split()[0])[0], "orange")
 
   def test_drift_text_too_long_for_two_rows_ends_in_an_ellipsis(self):
     ls = self.lines(w=40, rec={"drift": 1, "drift_text": " ".join(["word%d" % n for n in range(40)])})
@@ -995,47 +995,47 @@ class DetailTest(LayoutCase):
     row = lambda label: next(l for l in ls if text(l).strip().startswith(label))
     gl = lambda k: glyphs.glyph(k, "nerd")
     m = row("model")
-    self.assertEqual(cell_style(m, gl("model"))[0], "mauve")
-    self.assertEqual(cell_style(m, "sonnet"), ("text", None, ""))
+    self.assertEqual(cell_style(m, gl("model"))[0], "purple")
+    self.assertEqual(cell_style(m, "sonnet"), ("fg", None, ""))
     self.assertEqual(cell_style(m, gl("estimator"))[0], "green")
-    self.assertEqual(cell_style(m, "medium")[0], "text")
-    self.assertEqual(cell_style(m, "model")[0], "overlay0")
+    self.assertEqual(cell_style(m, "medium")[0], "fg")
+    self.assertEqual(cell_style(m, "model")[0], "fg_faint")
     c = row("context")
     self.assertEqual(cell_style(c, gl("context"))[0], cells.ramp(48, "ctx"))
-    self.assertEqual(cell_style(c, "48%")[0], "text")
+    self.assertEqual(cell_style(c, "48%")[0], "fg")
     self.assertEqual(cell_style(c, gl("mcp"))[0], "red")
     k = row("cache")
     self.assertEqual(cell_style(k, gl("cache"))[0], "green")
-    self.assertEqual(cell_style(k, "88%")[0], "text")
+    self.assertEqual(cell_style(k, "88%")[0], "fg")
     t = row("tokens")
-    self.assertEqual(cell_style(t, gl("up"))[0], "peach")
-    self.assertEqual(cell_style(t, gl("down"))[0], "peach")
-    self.assertEqual(cell_style(t, "233k")[0], "text")
+    self.assertEqual(cell_style(t, gl("up"))[0], "orange")
+    self.assertEqual(cell_style(t, gl("down"))[0], "orange")
+    self.assertEqual(cell_style(t, "233k")[0], "fg")
 
   def test_effort_colours_follow_the_statusline(self):
     for eff, col in (("low", "teal"), ("medium", "green"), ("high", "yellow"), ("xhigh", "pink"),
-                     ("max", "maroon"), ("weird", "red")):
+                     ("max", "rose"), ("weird", "red")):
       ls = self.lines(rec={"effort": eff})
       row = next(l for l in ls if text(l).strip().startswith("model"))
       self.assertEqual(cell_style(row, glyphs.glyph("estimator", "nerd"))[0], col, eff)
 
-  def test_cache_icon_follows_the_hit_ramp_and_time_left_turns_sky_when_short(self):
+  def test_cache_icon_follows_the_hit_ramp_and_time_left_turns_cyan_when_short(self):
     gl = lambda k: glyphs.glyph(k, "nerd")
-    for hit, col in ((96, "teal"), (88, "green"), (60, "yellow"), (30, "peach")):
+    for hit, col in ((96, "teal"), (88, "green"), (60, "yellow"), (30, "orange")):
       ls = self.lines(facts=rich_facts(cache={"1": {"hit": hit, "expires": NOW + 3000}}))
       row = next(l for l in ls if text(l).strip().startswith("cache"))
       self.assertEqual(cell_style(row, gl("cache"))[0], col, hit)
     ls = self.lines(facts=rich_facts(cache={"1": {"hit": 88, "expires": NOW + 480}}))
     row = next(l for l in ls if text(l).strip().startswith("cache"))
     self.assertIn("8m", text(row))
-    self.assertEqual(cell_style(row, "8m"), ("sky", None, "b"))
+    self.assertEqual(cell_style(row, "8m"), ("cyan", None, "b"))
 
   def test_cold_cache_shows_a_white_snowflake_and_no_time(self):
     gl = lambda k: glyphs.glyph(k, "nerd")
     ls = self.lines(facts=rich_facts(cache={"1": {"hit": 40, "expires": 0}}))
     row = next(l for l in ls if text(l).strip().startswith("cache"))
     self.assertEqual(text(row).rstrip(), "  cache    " + gl("cold") + " 40%")
-    self.assertEqual(cell_style(row, gl("cold"))[0], "text")
+    self.assertEqual(cell_style(row, gl("cold"))[0], "fg")
     plain = self.lines(tier="plain", facts=rich_facts(cache={"1": {"hit": 40, "expires": 0}}))
     prow = next(l for l in plain if text(l).strip().startswith("cache"))
     self.assertEqual(text(prow).rstrip(), "  cache    40%           cold")
@@ -1043,17 +1043,17 @@ class DetailTest(LayoutCase):
   def test_mcp_is_grey_at_zero(self):
     ls = self.lines(rec={"mcp": 0})
     row = next(l for l in ls if text(l).strip().startswith("context"))
-    self.assertEqual(cell_style(row, glyphs.glyph("mcp", "nerd"))[0], "overlay0")
-    self.assertEqual(cell_style(row, "0")[0], "overlay0")
+    self.assertEqual(cell_style(row, glyphs.glyph("mcp", "nerd"))[0], "fg_faint")
+    self.assertEqual(cell_style(row, "0")[0], "fg_faint")
 
-  def test_links_row_from_git_facts_with_sapphire_icons(self):
+  def test_links_row_from_git_facts_with_info_icons(self):
     facts = rich_facts(git={"1": {"jira": "AB-1979", "pr": 2044}})
     ls = self.lines(facts=facts)
     row = next(l for l in ls if text(l).strip().startswith("links"))
     gl = lambda k: glyphs.glyph(k, "nerd")
     self.assertEqual(text(row).rstrip(), "  links    " + gl("jira") + " AB-1979     " + gl("pr") + " #2044")
-    self.assertEqual(cell_style(row, gl("jira"))[0], "sapphire")
-    self.assertEqual(cell_style(row, "AB-1979")[0], "text")
+    self.assertEqual(cell_style(row, gl("jira"))[0], "info")
+    self.assertEqual(cell_style(row, "AB-1979")[0], "fg")
     self.assertEqual(cell_style(row, "AB-1979")[2], "u")
     plain = self.lines(tier="plain", facts=facts)
     prow = next(l for l in plain if text(l).strip().startswith("links"))
@@ -1076,7 +1076,7 @@ class DetailTest(LayoutCase):
     row = next(l for l in ls if text(l).strip().startswith("links"))
     self.assertIn("AB-1933 +1", text(row))
     self.assertIn("#2044", text(row))
-    self.assertEqual(cell_style(row, "+1")[0], "overlay1")
+    self.assertEqual(cell_style(row, "+1")[0], "fg_mute")
     self.assertLessEqual(row.w, 62)
 
   def compact(self, w=56, h=24, **kw):
@@ -1126,7 +1126,7 @@ class DetailTest(LayoutCase):
     for lab in ("model", "context", "cache", "tokens", "links"):
       self.assertIn(lab, rows)
       self.assertEqual(text(rows[lab]).split(), [lab, layout.DASH])
-      self.assertEqual(cell_style(rows[lab], layout.DASH)[0], "overlay0")
+      self.assertEqual(cell_style(rows[lab], layout.DASH)[0], "fg_faint")
 
   def test_effort_without_a_model_still_shows(self):
     rows = texts(self.lines(rec={"model": None}))
@@ -1176,11 +1176,11 @@ class DetailTest(LayoutCase):
     a, b = layout.panel_head(ctx, "swd-emit")
     self.assertEqual(text(a), " " + faces.face("devtools", "nerd") + " swd emit core")
     self.assertEqual(text(b), "   devtools " + glyphs.glyph("worktree", "nerd") + " swd-emit")
-    self.assertEqual(cell_style(a, "swd emit core"), ("text", None, "b"))
+    self.assertEqual(cell_style(a, "swd emit core"), ("fg", None, "b"))
     a, b = layout.panel_head(ctx, "swd-emit", back=True)
     self.assertEqual(text(a), " \u2039 " + faces.face("devtools", "nerd") + " swd emit core")
     self.assertEqual(text(b), "    devtools " + glyphs.glyph("worktree", "nerd") + " swd-emit")
-    self.assertEqual(cell_style(a, "\u2039")[0], "overlay1")
+    self.assertEqual(cell_style(a, "\u2039")[0], "fg_mute")
 
 
 class PopupDetailTest(LayoutCase):
@@ -1235,7 +1235,7 @@ class FooterModeTest(LayoutCase):
     self.assertEqual(text(f).rstrip(),
                      " \u03a3 3.12 $/d  \u2502  " + gl("estimator") + " estimator 0.01/0.05 $/d 0.22 $/m   "
                      + gl("bell") + " bell  \u2502  " + gl("faces") + " faces")
-    self.assertEqual(cell_style(f, "faces")[1], "surface0")
+    self.assertEqual(cell_style(f, "faces")[1], "surface_1")
 
   def test_cli_footer_plain(self):
     f = layout.footer(sample_ctx("plain"), 132, "cli")
@@ -1262,8 +1262,8 @@ class FooterModeTest(LayoutCase):
     s = sample()
     s["facts"]["toggles"] = {"est": True, "bell": False}
     f = layout.footer(layout.Ctx(s["records"], facts=s["facts"], tier="nerd", now=NOW), 132, "cli")
-    self.assertEqual(cell_style(f, glyphs.glyph("estimator", "nerd"))[0], "green")
-    self.assertEqual(cell_style(f, glyphs.glyph("bell", "nerd"))[0], "overlay0")
+    self.assertEqual(cell_style(f, glyphs.glyph("estimator", "nerd"))[0], "ok")
+    self.assertEqual(cell_style(f, glyphs.glyph("bell", "nerd"))[0], "fg_faint")
     self.assertIn("s", cell_style(f, "bell")[2])
 
 

@@ -21,7 +21,7 @@ from swarmdeck.ui import glyphs
 NAME_FMT = "#{E:@swd_tab_name}"
 NARROW_NAME = 8
 # head.js ID palette: a non-current tab's face takes its session's colour
-SESSION_COLOURS = ("mauve", "teal", "pink", "sapphire", "flamingo", "lavender")
+SESSION_COLOURS = ("purple", "teal", "pink", "sky", "coral", "indigo")
 
 _FRACTION = re.compile(r"^\s*([0-9]{1,9})\s*/\s*([0-9]{1,9})\s*$")
 _URGENT = ("waiting", "error")
@@ -131,12 +131,12 @@ def _dim_text(lead, eff, extra):
 
 def _tab(face, face_col, glyph, glyph_col, eff, name, dim, tier, cur):
   waiting = eff == "waiting"
-  block_bg, block_fg = ("peach", "crust") if cur else ("surface1", face_col)
+  block_bg, block_fg = ("accent", "on_accent") if cur else ("surface_2", face_col)
   if waiting:
-    text_bg, text_fg, glyph_col, dim_col = "yellow", "crust", "crust", "crust"
+    text_bg, text_fg, glyph_col, dim_col = "warn", "on_accent", "on_accent", "on_accent"
   else:
-    text_bg, text_fg = ("crust", "peach") if cur else ("surface0", "overlay1")
-    dim_col = "overlay2"
+    text_bg, text_fg = ("on_accent", "accent") if cur else ("surface_1", "fg_mute")
+    dim_col = "muted"
   out = (_fg(block_fg) + _bg(block_bg) + "#[bold] " + face + " #[nobold]"
          + _bg(text_bg) + " " + _fg(glyph_col) + "#[bold]" + glyph + "#[nobold] ")
   if tier == glyphs.PLAIN and not cur:
@@ -152,7 +152,7 @@ def _state_glyph(lead, eff, tier):
   agent is waiting or in error."""
   glyph, glyph_col = glyphs.state_glyph(eff, tier), glyphs.STATE_COLOUR[eff]
   if eff not in _URGENT:
-    for flag, colour in (("loop", "maroon"), ("drift", "peach")):
+    for flag, colour in (("loop", "rose"), ("drift", "orange")):
       swap = glyphs.glyph(flag, tier)
       if lead.get(flag) and swap:
         return swap, colour
@@ -189,15 +189,15 @@ def _count_items(counts, loops, drifts, tier):
     if n:
       items.append(_fg(glyphs.STATE_COLOUR[st]) + glyphs.state_glyph(st, tier)
                    + (" " if nerd else "") + str(n))
-  for key, colour, n in (("loop", "maroon", loops), ("drift", "peach", drifts)):
+  for key, colour, n in (("loop", "rose", loops), ("drift", "orange", drifts)):
     if n:
       items.append(_fg(colour) + glyphs.tag(key, n, tier))
   return items
 
 
 def _headless_item(hl_total, items):
-  sep = _fg("surface2") + "#[nobold] %s " % glyphs.STRUCT["vbar"] + _fg("overlay1") if items \
-    else _fg("overlay1") + "#[nobold]"
+  sep = _fg("surface_3") + "#[nobold] %s " % glyphs.STRUCT["vbar"] + _fg("fg_mute") if items \
+    else _fg("fg_mute") + "#[nobold]"
   return sep + glyphs.glyph("headless", glyphs.NERD) + " " + str(hl_total)
 
 
@@ -211,8 +211,8 @@ def _pill(g, loops, drifts, tier):
   top = g.get("state") if total else hl.get("state")
   head = glyphs.glyph("swd", glyphs.NERD) if nerd else "swd"
   items = _count_items(counts, loops, drifts, tier)
-  out = (_fg("bar") + _bg(glyphs.STATE_COLOUR[top]) + "#[bold] " + head + " "
-         + _bg("surface0") + " " + " ".join(items))
+  out = (_fg("on_accent") + _bg(glyphs.STATE_COLOUR[top]) + "#[bold] " + head + " "
+         + _bg("surface_1") + " " + " ".join(items))
   if nerd and hl_total:
     out += _headless_item(hl_total, items)
   return out + " #[default]"
@@ -275,15 +275,14 @@ def onebar_tab(records):
   and no tmux escaping here: onebar escapes and styles provider text. The note is the dim
   text (measured d/t or the estimate, and +n for the other agents), without its leading space.
   """
-  from swarmdeck.integration import onebar_name
   agents = _window_agents(list(records))
   if not agents:
     return "", "", ""
   lead, eff = min(agents, key=_lead_key)
-  face_hue = onebar_name(session_colour(lead["id"]))
+  face_hue = session_colour(lead["id"])
   icons = []
   for tier in (glyphs.NERD, glyphs.PLAIN):
     glyph, col = _state_glyph(lead, eff, tier)
     icons.append("%s:%s %s:%s" % (face_hue, faces.for_agent(_repo(lead), lead["id"], tier),
-                                  onebar_name(col), glyph))
+                                  col, glyph))
   return icons[0], icons[1], _note(lead, eff, len(agents) - 1)

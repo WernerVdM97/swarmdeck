@@ -80,7 +80,7 @@ class TabTest(ServerBase):
     self.publish([self.record("w1", progress="1/2")])
     self.assertEqual(tmux("show", "-wv", "-t", "t:w1", "@onebar_tab_note")[1].strip(), "1/2")
     icon = tmux("show", "-wv", "-t", "t:w1", "@onebar_tab_icon")[1].strip()
-    self.assertIn("yellow:\U000F0E47", icon)
+    self.assertIn("warn:\U000F0E47", icon)
     self.assertEqual(tmux("show", "-wv", "-t", "t:w1", "@onebar_tab_text")[1].strip(), "")
     self.width(100)
     self.assertIn("\U000F0E47", self.expand("#{E:window-status-format}"))

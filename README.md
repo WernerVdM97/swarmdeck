@@ -46,6 +46,7 @@ Full reference: [docs/cli.md](docs/cli.md).
 | Claude Code | plugin, or `swd setup claude` ([docs/claude.md](docs/claude.md)) |
 | tmux | [docs/tmux.md](docs/tmux.md); with [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) the tile and tabs appear on their own |
 | [nocap](https://github.com/WernerVdM97/nocap) | shares limits and cache facts across sessions |
+| [hue-maxxing](https://github.com/WernerVdM97/hue-maxxing) | `huemax set <name>` recolours swd, with no config ([docs/configuration.md](docs/configuration.md#palette)) |
 | your harness | [CONVENTIONS.md](CONVENTIONS.md) |
 
 ## Configuration

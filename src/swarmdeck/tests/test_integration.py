@@ -59,23 +59,12 @@ class TileTest(unittest.TestCase):
     self.assertFalse({"mauve", "peach", "sapphire", "lavender", "overlay0", "overlay1", "overlay2"}
                      & set(self.tile.values()))
 
-  def test_colours_follow_the_catppuccin_column(self):
-    # spec 2.3: peach -> orange, lavender -> indigo, overlay0 -> fg_faint, sky -> cyan, ...
-    self.assertEqual(integration.onebar_name("peach"), "orange")
-    self.assertEqual(integration.onebar_name("lavender"), "indigo")
-    self.assertEqual(integration.onebar_name("mauve"), "purple")
-    self.assertEqual(integration.onebar_name("sapphire"), "sky")
-    self.assertEqual(integration.onebar_name("sky"), "cyan")
-    self.assertEqual(integration.onebar_name("flamingo"), "coral")
-    self.assertEqual(integration.onebar_name("maroon"), "rose")
-    self.assertEqual(integration.onebar_name("overlay0"), "fg_faint")
-    self.assertEqual(integration.onebar_name("overlay1"), "fg_mute")
-    for st, cat in glyphs.STATE_COLOUR.items():
-      self.assertEqual(self.tile["color.%s" % st], integration.onebar_name(cat), st)
-
-  def test_every_name_swd_draws_with_has_a_translation(self):
-    for cat in set(glyphs.STATE_COLOUR.values()):
-      self.assertIn(integration.onebar_name(cat), HUES | ROLES)
+  def test_state_colours_are_the_ones_swd_draws_with(self):
+    want = {"waiting": "warn", "error": "error", "done": "ok", "quiet": "muted",
+            "running": "blue", "spawned": "purple", "idle": "fg_faint"}
+    for st, name in glyphs.STATE_COLOUR.items():
+      self.assertEqual(self.tile["color.%s" % st], name, st)
+    self.assertEqual({st: self.tile["color.%s" % st] for st in state.URGENCY}, want)
 
   def test_the_icon_is_the_swd_glyph_as_byte_escapes(self):
     self.assertEqual(self.tile["icon"], "\\xf3\\xb0\\xaf\\x89")
