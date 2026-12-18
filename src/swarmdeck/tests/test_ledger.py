@@ -546,14 +546,18 @@ class SensitiveTest(Case):
 
 class ConcurrencyTest(Case):
   CODE = """
-import sys
+import sys, time
 from swarmdeck import ledger
 who, n, now = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+end = time.monotonic() + 50
+def note(fn, *a, **kw):  # False: gave up on the lock and wrote nothing, which a slow machine can hit
+  while not fn(*a, now=now, **kw):
+    assert time.monotonic() < end
 for i in range(n):
-  assert ledger.note_turn("%s", now=now)
-  assert ledger.note_tool("%s", now=now)
-  assert ledger.note_active("%s", 2, now=now)
-  assert ledger.note_estimate(model="haiku", usd=0.5, now=now, agent=who)
+  note(ledger.note_turn, "%s")
+  note(ledger.note_tool, "%s")
+  note(ledger.note_active, "%s", 2)
+  note(ledger.note_estimate, model="haiku", usd=0.5, agent=who)
 """ % (SID, SID, SID)
 
   def test_two_processes_lose_no_notes(self):

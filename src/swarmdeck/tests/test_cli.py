@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ SWD = os.path.join(VAULT, "bin", "swd")
 sys.path.insert(0, os.path.join(VAULT, "src"))
 
 from swarmdeck import cli, state, store  # noqa: E402
+from swarmdeck.tests.tmuxharness import start_server  # noqa: E402
 
 SOCK = "swdtest-p16-cli-%d" % os.getpid()
 HAVE_TMUX = shutil.which("tmux") is not None
@@ -528,7 +530,7 @@ class TickTmuxTest(CliBase):
       except OSError:
         pass
     self.addCleanup(cleanup)
-    rc, _, err = tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
+    rc, _, err = start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
     self.assertEqual(rc, 0, err)
     self.p0 = tmux("list-panes", "-a", "-F", "#{pane_id}")[1].split()[0]
     self.p1 = tmux("new-window", "-d", "-P", "-F", "#{pane_id}")[1].strip()
@@ -561,7 +563,7 @@ class TickTmuxTest(CliBase):
     old = env()
     self.assertEqual(self.swd("emit", "--id", "ghost", "--event", "prompt", "--pane", self.p0, env=old)[0], 0)
     tmux("kill-server")
-    rc, _, err = tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
+    rc, _, err = start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
     self.assertEqual(rc, 0, err)
     self.assertEqual(tmux("list-panes", "-a", "-F", "#{pane_id}")[1].split()[0], self.p0)
     new = env()
@@ -607,7 +609,7 @@ class TwoServersTest(CliBase):
     for sock in (SOCK, self.SOCK_B):
       self.addCleanup(self.drop, sock)
       self.srv(sock, "kill-server")
-      rc, _, err = self.srv(sock, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
+      rc, _, err = start_server(self.srv, sock, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
       self.assertEqual(rc, 0, err)
     self.srv(self.SOCK_B, "new-window", "-d")
     self.pa = self.panes(SOCK)
@@ -797,6 +799,22 @@ class TickBurstTest(InProcessBase):
       f.write("nonsense")
     cli.cmd_tick([])
     self.assertEqual(self.runs, 2)
+
+  def test_the_stamp_is_0600_and_an_old_0644_one_is_put_right(self):
+    self.counting(delay=0)
+    self.addCleanup(os.umask, os.umask(0o022))
+    os.environ["SWD_TICK_GAP"] = "0"
+    self.addCleanup(os.environ.pop, "SWD_TICK_GAP", None)
+    stamp = os.path.join(self.root, ".tick.stamp")
+    cli.cmd_tick([])
+    self.assertEqual(stat.S_IMODE(os.stat(stamp).st_mode), 0o600)
+    os.chmod(stamp, 0o644)
+    cli.cmd_tick([])
+    self.assertEqual((self.runs, stat.S_IMODE(os.stat(stamp).st_mode)), (2, 0o600))
+    for d, _, files in os.walk(self.root):
+      for n in files:
+        mode = stat.S_IMODE(os.stat(os.path.join(d, n)).st_mode)
+        self.assertEqual(mode & 0o077, 0, (n, oct(mode)))
 
   def test_a_lock_that_cannot_be_taken_still_ticks(self):
     self.counting(delay=0)

@@ -128,6 +128,17 @@ def wait_for(fn, timeout=5.0, step=0.05):
   return fn()
 
 
+def start_server(run, *args):
+  """run(*args), a new-session on a socket whose last server was just killed: that can lose a
+  race ("server exited unexpectedly"), so retry that one message. Returns (rc, out, err)."""
+  for _ in range(4):
+    r = run(*args)
+    if r[0] == 0 or "server exited unexpectedly" not in r[2]:
+      break
+    time.sleep(0.2)
+  return r
+
+
 @unittest.skipUnless(HAVE_TMUX, "tmux not installed")
 class ServerBase(unittest.TestCase):
   """A throwaway server with a stubbed $HOME: ~/bin/swd logs its arguments.

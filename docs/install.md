@@ -20,7 +20,7 @@ The installer needs no sudo. It downloads the latest release tag to `~/.local/sh
 
 | Option | Does |
 | --- | --- |
-| `--ref REF` | install a branch or tag instead of the latest release (`--ref main` for the development version) |
+| `--ref REF` | install a branch or tag instead of the latest release (`--ref dev` for the development version) |
 | `--claude` | also install the Claude Code plugin; needs the `claude` command on PATH |
 | `--uninstall` | remove everything the installer wrote |
 | `--help` | usage |
@@ -32,6 +32,16 @@ Pass options through the pipe with `bash -s --`:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash -s -- --claude
 ```
+
+## Stable and dev
+
+`main` is stable, and the installer's default is the latest release made from it. `dev` is the cutting edge and may break. To follow it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/dev/install.sh | bash -s -- --ref dev
+```
+
+Run that again to pick up new commits; run the plain installer to go back to stable. For the Claude Code plugin use `claude plugin marketplace add WernerVdM97/swarmdeck#dev`, with TPM `set -g @plugin 'WernerVdM97/swarmdeck#dev'`.
 
 ## pip
 

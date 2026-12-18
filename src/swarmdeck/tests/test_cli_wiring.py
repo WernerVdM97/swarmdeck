@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -693,7 +694,76 @@ class DoctorTest(DoctorBase):
   def test_arguments_are_refused(self):
     code, out, err = self.main("doctor", "--fix")
     self.assertEqual((code, out), (2, ""))
-    self.assertIn("doctor takes no arguments", err)
+    self.assertIn("doctor takes only --no-colour, got '--fix'", err)
+
+
+class TtyIO(io.StringIO):
+  def isatty(self):
+    return True
+
+
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class DoctorColourTest(DoctorBase):
+  def setUp(self):
+    super().setUp()
+    from swarmdeck import palette
+    self.pal = palette
+    # ok, warn, missing and n/a in one report
+    self.make_all_ok()
+    os.unlink(os.path.join(self.bindir, "swd"))
+    self.tmux_answers = None
+    p = mock.patch("swarmdeck.migrate.leftovers", return_value=["/h/.local/state/swd"])
+    p.start()
+    self.addCleanup(p.stop)
+
+  def tty(self, *args):
+    out, err = TtyIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+      code = cli.main(["doctor"] + list(args))
+    self.assertEqual(err.getvalue(), "")
+    return code, out.getvalue()
+
+  def paint(self, role, word):
+    return self.pal.fg(role) + word + self.pal.RESET
+
+  def test_piped_output_keeps_its_exact_layout(self):
+    code, out, err = self.doctor()
+    self.assertEqual((code, err), (1, ""))
+    self.assertNotIn("\x1b", out)
+    self.assertIn("\npaths      warn     old paths still present: /h/.local/state/swd\n"
+                  "%s fix: the new paths are in use;" % (" " * 19), out)
+    self.assertIn("\ntmux       n/a      not inside tmux", out)
+
+  def test_a_terminal_gets_the_status_words_coloured_by_severity(self):
+    code, out = self.tty()
+    self.assertEqual(code, 1)
+    self.assertTrue(self.line(out, "launcher").startswith(
+      "launcher   " + self.paint("error", "missing") + "  swd is not on PATH"), out)
+    self.assertIn("hooks      " + self.paint("ok", "ok") + "       ", out)
+    self.assertIn("paths      " + self.paint("warn", "warn") + "     old paths", out)
+    self.assertIn("tmux       " + self.paint("muted", "n/a") + "      not inside", out)
+    self.assertIn(" " * 19 + " " + self.paint("muted", "fix:") + " the new paths", out)
+
+  def test_an_error_is_red_like_missing(self):
+    row = cli._doctor_row("hooks", "error", "both on", "remove one", True)
+    self.assertTrue(row.startswith("hooks      " + self.paint("error", "error") + "    both on"))
+
+  def test_the_columns_survive_the_escapes(self):
+    plain = self.doctor()[1]
+    code, out = self.tty()
+    self.assertNotEqual(out, plain)
+    self.assertEqual(SGR.sub("", out), plain)
+
+  def test_no_colour_flags_and_no_color_turn_it_off(self):
+    plain = self.doctor()[1]
+    for flag in ("--no-colour", "--no-color"):
+      self.assertEqual(self.tty(flag), (1, plain), flag)
+    with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+      self.assertEqual(self.tty(), (1, plain))
+    with mock.patch.dict(os.environ, {"NO_COLOR": ""}):
+      self.assertIn("\x1b", self.tty()[1])
 
 
 if __name__ == "__main__":

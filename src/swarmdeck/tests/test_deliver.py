@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from swarmdeck import alert, cli, config, emit, faces, hook_claude, store, tmuxio  # noqa: E402
 from swarmdeck.tests.test_hook_claude import SID, doc_payload, fx  # noqa: E402
+from swarmdeck.tests.tmuxharness import start_server  # noqa: E402
 
 SOCK = "swdtest-p2b-%d" % os.getpid()
 HAVE_TMUX = shutil.which("tmux") is not None
@@ -67,7 +68,7 @@ class Rig(object):
   allow-passthrough stays at tmux's default (off): swd sets it per agent pane."""
 
   def __init__(self):
-    tmux("-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "24", "-s", "a", "cat")
+    start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "24", "-s", "a", "cat")
     tmux("new-window", "-d", "-t", "a", "cat")
     tmux("set", "-s", "focus-events", "on")
     self.view = tmux("list-panes", "-t", "a:0", "-F", "#{pane_id}")[1]

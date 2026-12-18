@@ -133,6 +133,14 @@ def _tmux(args, timeout=TIMEOUT):
   return p
 
 
+def _records(text):
+  """The RS/US separated records of a tmux reply, each a list of fields. tmux 3.4
+  and 3.5 print the separators as the text \\036 and \\037."""
+  if RS not in text:
+    text = text.replace("\\036", RS).replace("\\037", US)
+  return [(r[:-1] if r.endswith("\n") else r).split(US) for r in text.split(RS)[1:]]
+
+
 def _scan():
   """The server's panes, clients and the swd values it holds, or None when unreadable:
   {"panes": {pane id: (window id, has swd pane facts)},
@@ -148,10 +156,7 @@ def _scan():
     return None
   out = {"panes": {}, "held_pane": {}, "held_pt": {}, "held_win": {}, "held_pill": None,
          "tab_windows": set(), "clients": [], "onebar": False}
-  for rec in p.stdout.split(RS)[1:]:
-    if rec.endswith("\n"):
-      rec = rec[:-1]
-    f = rec.split(US)
+  for f in _records(p.stdout):
     if f[0] == "C" and len(f) == 2 and f[1]:
       out["clients"].append(f[1])
     elif f[0] == "P" and len(f) >= 3 and f[1]:
@@ -395,8 +400,7 @@ def alert_context(pane, timeout=CALL_MAX):
     return None
   ctx = {"tty": None, "pane_active": "0", "window_active": "0", "session": "",
          "passthrough": "", "swd_id": "", "clients": []}
-  for rec in p.stdout.split(RS)[1:]:
-    f = rec.rstrip("\n").split(US)
+  for f in _records(p.stdout):
     if f[0] == "P" and len(f) == 7:
       ctx.update(tty=f[1], pane_active=f[2], window_active=f[3], session=f[4],
                  passthrough=f[5], swd_id=f[6])

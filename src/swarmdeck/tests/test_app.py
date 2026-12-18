@@ -17,6 +17,7 @@ from unittest import mock
 from swarmdeck import config, state, store, tmuxio
 from swarmdeck.ui import app, glyphs, layout
 from swarmdeck.ui.cells import width
+from swarmdeck.tests.tmuxharness import start_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(os.path.dirname(HERE))
@@ -65,6 +66,12 @@ class Env(unittest.TestCase):
   def save(self, records):
     for r in records:
       store.save(r)
+
+
+def tick():
+  """File times move in kernel ticks, up to 10 ms apart: wait one out, so that the next write
+  shows as a change."""
+  time.sleep(0.02)
 
 
 # ---------- pure state transitions ----------
@@ -350,8 +357,10 @@ class DashTest(Env):
     d = app.Dash("popup", tier="nerd")
     self.assertTrue(d.refresh())
     self.assertFalse(d.refresh())
+    tick()
     self.save([rec("b", "waiting")])
     self.assertTrue(d.refresh())
+    tick()
     store.delete("b")
     self.assertTrue(d.refresh())
     self.assertFalse(d.refresh())
@@ -384,9 +393,11 @@ class DashTest(Env):
     d = app.Dash("popup", tier="nerd")
     d.refresh()
     self.assertFalse(d.refresh())
+    tick()
     config.set("alert_bell", "0")
     self.assertTrue(d.refresh())
     self.assertIs(d.facts["toggles"]["bell"], True)  # the banner is still on
+    tick()
     config.set("alert_banner", "0")
     self.assertTrue(d.refresh())
     self.assertIs(d.facts["toggles"]["bell"], False)
@@ -429,11 +440,13 @@ class DashTest(Env):
     d.apply(("key", "down"))
     third = d.ids[2]
     self.assertEqual(d.state.selected, third)
+    tick()
     self.save([rec("z", "error")])
     d.refresh()
     d.view(62, 28)
     self.assertEqual(d.state.selected, third)
     self.assertEqual(len(d.ids), 4)
+    tick()
     store.delete(third)
     d.refresh()
     d.view(62, 28)
@@ -948,13 +961,14 @@ class TmuxJumpTest(Env):
   def setUp(self):
     super().setUp()
     self.addCleanup(tmux, "kill-server")
-    self.assertEqual(tmux("-f", "/dev/null", "new-session", "-d", "-s", "a", "-x", "100", "-y", "30")[0], 0)
+    self.assertEqual(start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-s", "a", "-x", "100", "-y", "30")[0], 0)
     self.assertEqual(tmux("new-session", "-d", "-s", "b", "-x", "100", "-y", "30")[0], 0)
     self.assertEqual(tmux("new-window", "-t", "b:")[0], 0)  # b's current window is the second
     self.pa = tmux("display", "-p", "-t", "a:0.0", "#{pane_id}")[1]
     self.pb1 = tmux("display", "-p", "-t", "b:0.0", "#{pane_id}")[1]
     self.pb2 = tmux("display", "-p", "-t", "b:1.0", "#{pane_id}")[1]
-    self.assertEqual(tmux("display", "-p", "-t", "b", "#{window_index}")[1], "1")
+    # "b:", not "b": tmux would first take a bare b for the start of a window name, such as bash
+    self.assertEqual(tmux("display", "-p", "-t", "b:", "#{window_index}")[1], "1")
     self.sock = tmuxio.server_socket({"SWD_TMUX_SOCKET": SOCK})
     # a client attached to session a, on its own pty
     self.cm, self.cs = os.openpty()
@@ -992,7 +1006,7 @@ class TmuxJumpTest(Env):
 
   def landed(self):
     return (tmux("list-clients", "-F", "#{client_session}")[1],
-            tmux("display", "-p", "-t", "b", "#{window_index} #{pane_id}")[1])
+            tmux("display", "-p", "-t", "b:", "#{window_index} #{pane_id}")[1])
 
   def test_jump_selects_the_window_and_switches_the_client(self):
     self.save(self.records())

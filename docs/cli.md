@@ -21,7 +21,7 @@
 | `swd integration nocap` | prints swarmdeck's segment for the nocap statusline, see [tmux.md](tmux.md) |
 | `swd setup claude [--remove]` | wire swarmdeck's hooks into `~/.claude/settings.json`, or take them out, see [claude.md](claude.md) |
 | `swd --version` | the installed version, from one `__version__` in the package |
-| `swd doctor` | read-only wiring check, exit 1 when something is missing or in error |
+| `swd doctor [--no-colour]` | read-only wiring check, exit 1 when something is missing or in error |
 
 `swd COMMAND --help` prints the options of the commands that have them.
 
@@ -34,6 +34,8 @@ Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anyw
 ## Doctor
 
 `swd doctor` reads and never writes. One line per part, each `ok`, `warn`, `missing`, `error` or `n/a`, with the fix beside anything that is not ok.
+
+On a terminal the status is coloured from the palette's roles: `ok` green, `warn` yellow, `missing` and `error` red, `n/a` and the `fix:` label muted. Piped output, `NO_COLOR` or `--no-colour` (`--no-color`) prints it plain, the same text without escapes.
 
 | Part | Checks |
 | --- | --- |

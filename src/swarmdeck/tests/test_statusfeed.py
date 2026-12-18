@@ -917,6 +917,7 @@ class DashMergeTest(Case):
     d.refresh()
     self.assertNotIn("usage_7d", d.facts)
     self.assertFalse(d.refresh())
+    time.sleep(0.02)  # file times move in kernel ticks, up to 10 ms apart
     ledger.note_session(SID, usd=1.5, baseline=True)
     self.assertTrue(d.refresh())
     self.assertAlmostEqual(d.facts["usage_7d"][-1], 0.5, 6)

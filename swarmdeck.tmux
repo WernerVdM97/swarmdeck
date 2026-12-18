@@ -89,7 +89,7 @@ tick() {
   [ -n "$(tmux show -gqv @onebar_version)" ] && return 0
   case "$sr" in
     *'tmux set -g @swd_tick_at'*) ;;  # ours is there, whichever version wrote it
-    *) tmux set -g status-right "$sr$TICK" ;;
+    *) tmux set -ga status-right "$TICK" ;;  # append: 3.4 shows $x as \$x, so never write $sr back
   esac
 }
 

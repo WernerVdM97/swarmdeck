@@ -59,13 +59,17 @@ estimator's cap and month total.
                   --no-color is the same)
 """
 
-DOCTOR_HELP = """usage: swd doctor
+DOCTOR_HELP = """usage: swd doctor [--no-colour]
 
 Reads, never writes. Checks that swd is wired in: swd on PATH, the Claude hooks (in
 ~/.claude/settings.json or through the swarmdeck plugin, never both), the statusline feed,
 swarmdeck's tmux setup on the current server, the palette file and old paths left over from
 before the rename. Each line says ok, warn, missing or error and, when it is not ok, the
 fix. Exit status 1 when anything is missing or in error. The tmux line reads n/a outside tmux.
+
+  --no-colour     no escapes (also when output is not a terminal or NO_COLOR is set;
+                  --no-color is the same). Otherwise ok is green, warn yellow, missing
+                  and error red, in the palette's ok, warn and error roles.
 """
 
 SETUP_HELP = """usage: swd setup claude [--remove]
@@ -336,6 +340,13 @@ def _touch(path):
   os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
 
 
+def _write_private(path, text):
+  """Write `text` to `path` as 0600, like the other state files."""
+  with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    os.fchmod(f.fileno(), 0o600)  # one an older swd made 644 is put right too
+    f.write(text)
+
+
 def _tick_gated(root, fd, gap):
   """Closing a session fires one tick per window. A request is a `pending` file made
   before the lock is tried; the tick holding the lock clears it as it starts, so a
@@ -370,8 +381,7 @@ def _tick_gated(root, fd, gap):
         _tick_work()
         ran += 1
         try:
-          with open(stamp, "w") as f:
-            f.write(repr(time.time()))
+          _write_private(stamp, repr(time.time()))
         except OSError:
           pass
     finally:
@@ -522,6 +532,12 @@ def _on_tty():
     return False
 
 
+def _want_colour(asked):
+  """Escapes only when asked, stdout is a terminal and NO_COLOR is unset or empty."""
+  isatty = getattr(sys.stdout, "isatty", lambda: False)()
+  return bool(asked and isatty and not os.environ.get("NO_COLOR"))
+
+
 def _int_arg(name, args, lo, hi=None):
   if not args:
     raise Usage("%s needs a number" % name)
@@ -555,8 +571,7 @@ def cmd_stats(args):
   if width is None:
     width = shutil.get_terminal_size((80, 24)).columns
   tier = tier or glyphs.tier_for_width(width)
-  isatty = getattr(sys.stdout, "isatty", lambda: False)()
-  colour = colour and isatty and not os.environ.get("NO_COLOR")
+  colour = _want_colour(colour)
   summary = ledger.summary(days, cap=config.load().get_float("estimator_cap"))
   sys.stdout.write("\n".join(stats.render(summary, width, tier, colour)) + "\n")
   return 0
@@ -892,9 +907,27 @@ def cmd_setup(args):
   return 0
 
 
+# status -> palette role; anything else stays plain
+_DOCTOR_ROLES = {"ok": "ok", "warn": "warn", "missing": "error", "error": "error", "n/a": "muted"}
+
+
+def _doctor_row(name, status, detail, fix, colour):
+  word, label = status, "fix:"
+  if colour:
+    from . import palette
+    role = _DOCTOR_ROLES.get(status)
+    # pad the plain word so the escapes do not shift the detail column
+    if role:
+      word = palette.fg(role) + status + palette.RESET + " " * max(0, 8 - len(status))
+    label = palette.fg("muted") + label + palette.RESET
+  row = "%-10s %-8s %s" % (name, word, detail)
+  return row + ("\n%-19s %s %s" % ("", label, fix) if fix else "")
+
+
 def cmd_doctor(args):
-  if args:
-    raise Usage("doctor takes no arguments")
+  if args not in ([], ["--no-colour"], ["--no-color"]):
+    raise Usage("doctor takes only --no-colour, got %s" % " ".join(map(repr, args)))
+  colour = _want_colour(not args)
   rows, bad = [], False
   for name, check in (("launcher", _check_launcher), ("hooks", _check_hooks),
                       ("statusline", _check_statusline), ("tmux", _check_tmux),
@@ -906,8 +939,7 @@ def cmd_doctor(args):
       status, detail, fix = "missing", "check failed: %s" % (
         (str(e).splitlines() or [type(e).__name__])[0]), None
     bad = bad or status in ("missing", "error")
-    rows.append("%-10s %-8s %s" % (name, status, detail) + ("\n%-19s fix: %s" % ("", fix)
-                                                         if fix else ""))
+    rows.append(_doctor_row(name, status, detail, fix, colour))
   sys.stdout.write("\n".join(rows) + "\n")
   return 1 if bad else 0
 

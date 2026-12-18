@@ -6,6 +6,7 @@ import struct
 import termios
 import time
 import unittest
+from unittest import mock
 
 from swarmdeck.ui import term
 from swarmdeck.ui.term import Decoder, Terminal
@@ -324,10 +325,12 @@ class TerminalTest(unittest.TestCase):
       self.assertLess(time.monotonic() - t0, term.ESC_S + 0.5)
 
   def test_a_split_arrow_is_not_an_escape(self):
-    with Terminal(self.slave, self.slave) as t:
+    self.assertGreater(term.ESC_S, 0.1)  # an ssh hop can put 100 ms between the bytes
+    # a longer limit here, so a slow machine cannot overrun it
+    with mock.patch.object(term, "ESC_S", 10), Terminal(self.slave, self.slave) as t:
       os.write(self.master, b"\x1b")
       self.assertEqual(t.wait(0.1), [])
-      self.assertEqual(t.wait(0.1), [])  # an ssh hop can put 100 ms between the bytes
+      self.assertEqual(t.wait(0.1), [])
       os.write(self.master, b"[A")
       self.assertEqual(t.wait(1), [key("up")])
 

@@ -53,7 +53,9 @@ main() {
 
   mkdir -p "$tmp/x"
   tar -xzf "$tarball" -C "$tmp/x" --strip-components=1 || die "could not unpack $tarball"
-  [ -x "$tmp/x/bin/swd" ] && [ -d "$tmp/x/src/swarmdeck" ] || die "$tarball does not look like a swarmdeck release"
+  if [ ! -x "$tmp/x/bin/swd" ] || [ ! -d "$tmp/x/src/swarmdeck" ]; then
+    die "$tarball does not look like a swarmdeck release"
+  fi
 
   local version="$ref"
   if [ -z "$version" ]; then

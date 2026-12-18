@@ -234,8 +234,15 @@ class TickJobTest(ServerBase):
   def test_a_fallback_an_older_version_wrote_is_not_added_twice(self):
     old = '#(command -v swd >/dev/null 2>&1 && n=$(date +%%s) && tmux set -g @swd_tick_at $n && swd tick; true)'
     tmux("set", "-g", "status-right", old)
+    before = self.opt("status-right")
     self.run_plugin()
-    self.assertEqual(self.opt("status-right"), old)
+    self.assertEqual(self.opt("status-right"), before)
+
+  def test_the_job_is_added_without_changing_what_is_there(self):
+    tmux("set", "-g", "status-right", "#(n=1; echo $n) ")
+    before = self.opt("status-right")
+    self.run_plugin()
+    self.assertTrue(self.opt("status-right").startswith(before))
 
   def test_job_runs_once_per_interval_and_prints_nothing(self):
     tmux("set", "-g", "status-right", "")  # the job alone, so what it prints is what shows
@@ -325,7 +332,7 @@ class PopupTest(ServerBase):
 
   def test_prefix_a_is_bound_with_a_note(self):
     out = tmux("list-keys", "-N", "-T", "prefix")[1]
-    self.assertRegex(out, r"(?m)^C-b a +Agents dashboard$")
+    self.assertRegex(out, r"(?m)^(C-b )?a +Agents dashboard$")  # tmux 3.6 leaves the prefix out
 
   def test_the_popup_size_follows_the_client_up_to_58x22(self):
     b = self.binding()
@@ -393,7 +400,8 @@ class PopupTest(ServerBase):
                                         for l in self.logged()), 10), self.logged())
     self.assertTrue(wait_for(lambda: "┏" in text(mark), 5), "no heavy border")
     self.assertTrue(wait_for(lambda: " swd " in text(mark), 5), "no title")
-    time.sleep(0.8)
+    # tmux draws the frame before swd is up, and entering raw mode drops keys typed until then
+    self.assertTrue(wait_for(lambda: "Gizmos to Prawn" in text(mark), 20), "no list")
     mark = len(self.client.buf)
     self.client.send(b" ")
     first = wait_for(lambda: shown(text(mark)), 5)

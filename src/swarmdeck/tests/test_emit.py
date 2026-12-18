@@ -15,6 +15,7 @@ SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SRC)
 
 from swarmdeck import emit, store, tmuxio  # noqa: E402
+from swarmdeck.tests.tmuxharness import start_server  # noqa: E402
 
 SOCK = "swdtest-p16-emit-%d" % os.getpid()
 HAVE_TMUX = shutil.which("tmux") is not None
@@ -377,7 +378,7 @@ class EmitInTmuxTest(EmitBase):
       except OSError:
         pass
     self.addCleanup(cleanup)
-    rc, _, err = tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
+    rc, _, err = start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30")
     self.assertEqual(rc, 0, err)
     os.environ["SWD_TMUX_SOCKET"] = SOCK
     self.pane = tmux("list-panes", "-a", "-F", "#{pane_id}")[1].split()[0]

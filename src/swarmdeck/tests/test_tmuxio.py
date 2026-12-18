@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(VAULT, "src"))
 
 from swarmdeck import render_tmux, state, tmuxio  # noqa: E402
 from swarmdeck.ui import glyphs  # noqa: E402
+from swarmdeck.tests.tmuxharness import start_server  # noqa: E402
 
 SOCK = "swdtest-p13b-%d" % os.getpid()
 HAVE_TMUX = shutil.which("tmux") is not None
@@ -143,7 +144,7 @@ class ServerBase(EnvBase):
     super().setUp()
     tmux("kill-server")
     self.addCleanup(tmux, "kill-server")
-    rc, _, err = tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-n", "w0", "-x", "100", "-y", "30")
+    rc, _, err = start_server(tmux, "-f", "/dev/null", "new-session", "-d", "-s", "t", "-n", "w0", "-x", "100", "-y", "30")
     self.assertEqual(rc, 0, err)
     tmux("new-window", "-d", "-n", "w1")
     tmux("new-window", "-d", "-n", "w2")
@@ -648,6 +649,12 @@ class ChangeOnlyTest(ServerBase):
     calls = self.spy()
     self.assertEqual(tmuxio.live_panes(), {p for p, _ in self.panes.values()})
     self.assertEqual(len(calls), 1)
+
+  def test_separators_printed_as_text_are_read(self):
+    fake = mock.Mock(returncode=0, stdout="\\036P\\037%5\\037@2\\037short\n\\036C\\037c1\n")
+    with mock.patch.object(tmuxio, "_tmux", return_value=fake):
+      scan = tmuxio._scan()
+    self.assertEqual((set(scan["panes"]), scan["clients"]), ({"%5"}, ["c1"]))
 
   def test_a_record_that_does_not_parse_is_still_a_live_pane(self):
     fake = mock.Mock(returncode=0, stdout="\x1eP\x1f%5\x1f@2\x1fshort\n\x1eC\x1fc1\n")
