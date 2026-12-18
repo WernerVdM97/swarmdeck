@@ -1,0 +1,78 @@
+# Install
+
+swarmdeck is Python 3.9 standard library only: no dependencies, no daemon. It needs Python 3.9 or newer, and tmux for the tabs and the tile (the dashboard works without it).
+
+## Installer
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash
+```
+
+To read it first, download it, read it, then run it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh
+less install.sh
+bash install.sh
+```
+
+The installer needs no sudo. It downloads the latest release tag to `~/.local/share/swarmdeck/<version>` (under `$XDG_DATA_HOME` when set), points a `current` symlink at it and links `swd` and `swarmdeck` into `~/.local/bin`. It prints every path it writes. Running it again upgrades in place and drops the old version.
+
+| Option | Does |
+| --- | --- |
+| `--ref REF` | install a branch or tag instead of the latest release (`--ref main` for the development version) |
+| `--claude` | also install the Claude Code plugin; needs the `claude` command on PATH |
+| `--uninstall` | remove everything the installer wrote |
+| `--help` | usage |
+
+It checks that `python3` is 3.9 or newer and says what is missing. On macOS without the command line tools it tells you to run `xcode-select --install`. It warns when `~/.local/bin` is not on your `PATH` and when tmux is missing.
+
+Pass options through the pipe with `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash -s -- --claude
+```
+
+## pip
+
+```sh
+pip install .
+```
+
+from a checkout installs the `swd` and `swarmdeck` commands too. The installer is the route this project tests most.
+
+## Claude Code
+
+Two ways to wire the hooks, never both (they would fire twice, and `swd doctor` reports it as an error).
+
+1. The plugin. `install.sh --claude`, or:
+
+   ```
+   /plugin install swarmdeck --marketplace WernerVdM97/swarmdeck
+   ```
+
+   or `claude plugin marketplace add WernerVdM97/swarmdeck` then `claude plugin install swarmdeck@swarmdeck`. The plugin only holds hooks and needs `swd` on your PATH: with `swd` missing the hooks do nothing.
+
+2. `swd setup claude`. It writes the same hooks into `~/.claude/settings.json`, after copying the old file to `settings.json.swarmdeck-<timestamp>.bak`, and touches nothing else. It is safe to run again. `swd setup claude --remove` takes swarmdeck's entries out. It refuses to run while the plugin is enabled.
+
+Details and the statusline feed: [claude.md](claude.md).
+
+## Check
+
+```sh
+swd doctor
+```
+
+prints one line per part (launcher, hooks, statusline, tmux, palette, settings, old paths) with the fix next to anything missing. Run it inside tmux, or the tmux line reads `n/a`.
+
+## Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash -s -- --uninstall
+```
+
+removes the links, the data folder and, if the installer added it, the Claude Code plugin. Your settings (`~/.config/swarmdeck`) and state (`~/.local/state/swarmdeck`) are kept; delete them yourself if you want them gone. If you used `swd setup claude`, run `swd setup claude --remove` first.
+
+## Upgrading from the pre-release `swd`
+
+The first run of any `swd` command copies `~/.local/state/swd` to `~/.local/state/swarmdeck` and `~/.config/swarm-dash/swd.conf` to `~/.config/swarmdeck/swarmdeck.conf`, keeping the permissions. The old paths are never changed or removed, so an older swd keeps working. When both old and new exist, the new one is used and `swd doctor` lists the old; delete them once the old swd is gone.

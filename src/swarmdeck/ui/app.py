@@ -1,0 +1,466 @@
+"""The interactive dashboard: `run("popup")` for tmux's popup, `run("cli")` for a terminal.
+
+One loop over `term.Terminal`: read input, change `State` through the pure `reduce`, render
+`layout.popup_body` / `layout.cli_body` into a Grid and paint only the cells that changed.
+
+The compact layout (the popup, and a terminal under layout.WIDE_CLI columns) shows the list
+and opens one agent's detail as a drill-in; the wide CLI shows the detail beside the list.
+
+Keys:
+  up down j k        move the selection          home end g G   first, last
+  pgup pgdn          five rows                   wheel          move the selection
+  enter              jump to the agent's pane (the popup then exits; the CLI keeps running)
+  space              compact: open or close the drill-in
+  right l / left h   compact: open / close the drill-in (esc closes it too)
+  e  b               toggle the estimator / the bell and banner (written to swd.conf)
+  ctrl-l             repaint
+  q esc ctrl-c       quit (esc closes an open drill-in first)
+Mouse and touch: a tap on an agent's face or state glyph (the first JUMP_X cells of its rows)
+jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI).
+In the drill-in a tap on the heading's face jumps, anywhere else on the heading goes back. A
+needs-you strip jumps; the est and bell pills toggle; the wheel scrolls.
+
+Scope: inside tmux only this server's agents (plus unstamped ones) are listed, and Enter on
+one stamped with another server does nothing; outside tmux the CLI lists them all.
+
+Refresh: the agents dir and the settings file are stat-ed every POLL_S (250 ms) and reloaded
+on a change, and at least every RELOAD_S as a backstop for coarse mtimes. Frames repaint
+only on input, a change, a resize or when something animates (`frame_period`): the Nerd tier
+ticks the clock colon each second, flashes a waiting agent each 0.5 s and spins at the
+spinner rate while an agent runs; the plain tier is a still frame that refreshes its
+timers each second while one shows seconds, else every 5 s.
+"""
+import collections
+import os
+import re
+import subprocess
+import sys
+import time
+
+from swarmdeck import config, gitinfo, ledger, state, statusfeed, store, tmuxio
+from swarmdeck.ui import glyphs, layout
+from swarmdeck.ui.cells import Grid, to_ansi, width
+from swarmdeck.ui.term import Terminal
+
+POLL_S = 0.25
+RELOAD_S = 5.0
+PAGE = 5
+MIN_W, MIN_H = 30, 8
+TMUX_TIMEOUT = 2
+JUMP_TIMEOUT = 0.5
+_PANE = re.compile(r"%[0-9]+\Z", re.ASCII)
+
+BELL_KEYS = ("alert_bell", "alert_banner")
+
+State = collections.namedtuple("State", "selected open")
+Frame = collections.namedtuple("Frame", "rows toggles back footer_y")
+View = collections.namedtuple("View", "grid ctx")
+
+
+# ---------- pure state transitions ----------
+
+def normalize(st, ids, old_ids=None):
+  """Keep the selection by id across a refresh. A vanished agent hands the selection to
+  whoever now sits at its old position; no agents clears the detail too."""
+  if not ids:
+    return State(None, False)
+  if st.selected in ids:
+    return st
+  at = old_ids.index(st.selected) if old_ids and st.selected in old_ids else 0
+  return State(ids[min(at, len(ids) - 1)], st.open)
+
+
+def _move(st, ids, to):
+  if not ids:
+    return st
+  return st._replace(selected=ids[max(0, min(len(ids) - 1, to))])
+
+
+def reduce(st, ids, ev, mode):
+  """(new State, action) for an event. mode is the layout: "popup" for the compact one
+  (the popup, a narrow terminal), "cli" for the wide one. Events: ("key", name), ("wheel",
+  dy), ("eof",), ("resize",) and the mouse's ("pick", id) (jump), ("open", id), ("back",),
+  ("toggle", key). Actions: None, ("jump", id), ("quit",), ("toggle", key), ("redraw",)."""
+  kind = ev[0]
+  popup = mode == "popup"
+  at = ids.index(st.selected) if st.selected in ids else -1
+  if kind == "eof":
+    return st, ("quit",)
+  if kind == "wheel":
+    return _move(st, ids, at + ev[1]), None
+  if kind == "pick":
+    return st._replace(selected=ev[1]), ("jump", ev[1])
+  if kind == "open":
+    return st._replace(selected=ev[1], open=popup and ev[1] in ids), None
+  if kind == "back":
+    return st._replace(open=False), None
+  if kind == "toggle":
+    return st, ("toggle", ev[1])
+  if kind != "key":
+    return st, None
+  k = ev[1]
+  if k == "esc" and popup and st.open:
+    return st._replace(open=False), None
+  if k in ("q", "esc", "ctrl-c"):
+    return st, ("quit",)
+  if k in ("down", "j"):
+    return _move(st, ids, at + 1), None
+  if k in ("up", "k"):
+    return _move(st, ids, max(at, 1) - 1), None
+  if k in ("home", "g"):
+    return _move(st, ids, 0), None
+  if k in ("end", "G"):
+    return _move(st, ids, len(ids) - 1), None
+  if k == "pgdn":
+    return _move(st, ids, at + PAGE), None
+  if k == "pgup":
+    return _move(st, ids, at - PAGE), None
+  if k == "enter":
+    return (st, ("jump", st.selected)) if st.selected in ids else (st, None)
+  if k == "space" and popup and st.selected in ids:
+    return st._replace(open=not st.open), None
+  if k in ("right", "l") and popup and st.selected in ids:
+    return st._replace(open=True), None
+  if k in ("left", "h") and popup:
+    return st._replace(open=False), None
+  if k == "e":
+    return st, ("toggle", "est")
+  if k == "b":
+    return st, ("toggle", "bell")
+  if k == "ctrl-l":
+    return st, ("redraw",)
+  return st, None
+
+
+# ---------- hit testing ----------
+
+def _list_hits(ctx, w, avail, y0, x_max):
+  """{screen row: (agent id, x_max, jump_x)} for the list as layout._list_rows scrolls it."""
+  if avail <= 0 or not ctx.agents:
+    return {}
+  r = layout.agent_list(ctx, w)
+  extra = len(layout.headless_lines(ctx, w))
+  extra = extra + 1 if extra and r.lines else extra
+  cut = 0
+  if len(r.lines) + extra > avail and len(r.lines) > avail:
+    cut = next((s for s in r.starts if s >= r.sel_end - avail), 0)
+  bounds = r.starts + [len(r.lines)]
+  out = {}
+  for a, lo, hi in zip(ctx.agents, bounds, bounds[1:]):
+    for row in range(lo, hi):
+      y = row - cut
+      if 0 <= y < avail:
+        out[y0 + y] = (a.id, x_max, layout.JUMP_X)
+  return out
+
+
+def frame_of(ctx, mode, w, h):
+  """Where things are on screen: list rows, strips, the drill-in's heading and the footer
+  toggles, mirroring popup_body / cli_body. mode is the layout ("popup" or "cli")."""
+  popup = layout.compact(mode, w)
+  lay = "popup" if popup else "cli"
+  top = len(layout.header(ctx, w, lay)) + 1
+  waiting = [a for a in ctx.agents if a.st == "waiting"]
+  rows = {top + i: (a.id, w, w) for i, a in enumerate(waiting)}
+  top += len(layout.strip(ctx, w))
+  avail = h - top - 2
+  back = {}
+  if popup:
+    sel = ctx.agent(ctx.selected) if ctx.open else None
+    if sel is not None:
+      back = {top: (sel.id, layout.head_jump_x()), top + 1: (sel.id, 0)}
+    else:
+      rows.update(_list_hits(ctx, w, avail, top, w))
+  else:
+    rows.update(_list_hits(ctx, layout.LIST_W, avail, top, layout.LIST_W))
+  return Frame(rows, layout.footer_spans(ctx, w, lay)[1], back, h - 1)
+
+
+def click_event(frame, x, y):
+  """The semantic event for a left click at zero-based cell x, y, or None."""
+  if y == frame.footer_y:
+    return next((("toggle", k) for x0, x1, k in frame.toggles if x0 <= x < x1), None)
+  if y in frame.back:
+    agent_id, jump_x = frame.back[y]
+    return ("pick", agent_id) if x < jump_x else ("back",)
+  hit = frame.rows.get(y)
+  if hit and 0 <= x < hit[1]:
+    return ("pick", hit[0]) if x < hit[2] else ("open", hit[0])
+  return None
+
+
+# ---------- refresh policy ----------
+
+def frame_period(ctx):
+  """Seconds until the next repaint when nothing else happens."""
+  if ctx.nf:
+    p = 1.0  # the clock colon
+    if any(a.st == "waiting" for a in ctx.agents):
+      p = 0.5
+    if any(r["state"] == "running" for r in ctx.records):
+      p = min(p, glyphs.SPINNER_MS[glyphs.NERD] / 1000.0)
+    return p
+  young = any(ctx.age(a.since) < 60 for a in ctx.agents + ctx.headless)
+  return 1.0 if young else 5.0
+
+
+# ---------- tmux ----------
+
+def _server_args(rec):
+  sock = rec.get("tmux_socket")
+  if isinstance(sock, str) and sock:
+    return ["-S", sock]
+  return tmuxio._socket_args()
+
+
+def jump_cmds(rec):
+  """(select argv, switch argv) for a record's pane, or None when there is nothing to jump
+  to: no valid pane id, no server, or a record stamped with another server than ours."""
+  pane = rec.get("pane")
+  if not isinstance(pane, str) or not _PANE.match(pane):
+    return None
+  sock = rec.get("tmux_socket")
+  if sock and tmuxio.server_socket() != sock:
+    return None
+  args = _server_args(rec)
+  if args is None:
+    return None
+  return (args + ["select-window", "-t", pane, ";", "select-pane", "-t", pane],
+          args + ["switch-client", "-t", pane])
+
+
+def _run(argv, run):
+  p = run(["tmux"] + argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+          stderr=subprocess.PIPE, universal_newlines=True, timeout=JUMP_TIMEOUT)
+  return p.returncode == 0
+
+
+def jump(rec, run=subprocess.run):
+  """Select the record's window and pane, then move the client there. True when both
+  worked; False leaves the popup open."""
+  cmds = jump_cmds(rec)
+  if cmds is None:
+    return False
+  try:
+    return all(_run(argv, run) for argv in cmds)
+  except (OSError, subprocess.SubprocessError):
+    return False
+
+
+def client_width():
+  """The attached client's width (what picks the glyph tier in a popup), or None."""
+  args = tmuxio._socket_args()
+  if args is None:
+    return None
+  try:
+    p = subprocess.run(["tmux"] + args + ["display-message", "-p", "#{client_width}"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       universal_newlines=True, timeout=TMUX_TIMEOUT)
+    return int(p.stdout.strip()) if p.returncode == 0 else None
+  except (OSError, subprocess.SubprocessError, ValueError):
+    return None
+
+
+# ---------- the model ----------
+
+def bell_on(settings):
+  """The bell pill: on while the bell or the banner is."""
+  return any(settings.get_bool(k) for k in BELL_KEYS)
+
+
+def _mtime(path):
+  try:
+    return os.stat(path).st_mtime_ns
+  except OSError:
+    return None
+
+
+class Dash(object):
+  """Records, facts and selection for one run; renders views."""
+
+  def __init__(self, mode, tier=None, client_width=None, clock=time.time):
+    self.mode, self.clock = mode, clock
+    self._tier, self._client_width = tier, client_width
+    self.tier = tier or glyphs.NERD
+    self.state = State(None, False)
+    self.records = []
+    self.facts = {}
+    self.ids = []
+    self._sig = None
+    self._loaded = None
+
+  def set_width(self, cols):
+    """Pick the tier: the one asked for, else from the client's width (the terminal's own
+    in the CLI)."""
+    if self._tier:
+      self.tier = self._tier
+    else:
+      self.tier = glyphs.tier_for_width(self._client_width if self.mode == "popup" and self._client_width
+                                        else cols)
+
+  def _signature(self):
+    return (_mtime(store.agents_dir()), _mtime(config.path()), _mtime(statusfeed.facts_path()),
+            tuple(_mtime(p) for p in ledger.day_paths(7, self.clock())))
+
+  def refresh(self, force=False):
+    """Reload records and settings when the state dir or settings file changed (or the
+    last load is RELOAD_S old). True when a reload happened."""
+    now = self.clock()
+    sig = self._signature()
+    if not force and sig == self._sig and self._loaded is not None and now - self._loaded < RELOAD_S:
+      return False
+    self._sig, self._loaded = sig, now
+    self.records = tmuxio.local_records([r for r in store.load_all() if r.get("state") != state.GONE])
+    settings = config.load()
+    git = {}
+    for r in self.records:
+      if r.get("cwd") and not r.get("parent"):
+        f = gitinfo.facts(r["cwd"])
+        if not f.get("repo") and r.get("repo") and isinstance(r.get("repo_cwd"), str):
+          f = gitinfo.facts(r["repo_cwd"])  # stepped out of the repo: keep its branch
+        git[r["id"]] = f
+    self.facts = dict(statusfeed.facts(now),
+                      toggles={"est": settings.get_bool("estimator", False),
+                               "bell": bell_on(settings)},
+                      git=git, jira_projects=settings.get_str("jira_projects"))
+    from swarmdeck import estimator  # the footer's est pill shows the month's spend, on or off
+    self.facts["estimator"] = estimator.status(now, settings)
+    return True
+
+  def toggle(self, key):
+    """The est pill flips `estimator`; the bell pill sets `alert_bell` and `alert_banner`
+    together (on when either is), leaving the in-pane message alone."""
+    settings = config.load()
+    try:
+      if key == "est":
+        config.set("estimator", not settings.get_bool("estimator", False))
+      else:
+        on = not bell_on(settings)
+        for name in BELL_KEYS:
+          config.set(name, on)
+    except (OSError, ValueError):
+      pass
+    self.refresh(force=True)
+
+  def rec(self, agent_id):
+    return next((r for r in self.records if r["id"] == agent_id), None)
+
+  def view(self, w, h):
+    now = self.clock()
+    live = [state.derive_quiet(r, now) for r in self.records]
+    t_ms = int(now * 1000) if self.tier == glyphs.NERD else None
+    ctx = layout.Ctx(live, facts=self.facts, tier=self.tier, now=now, t_ms=t_ms)
+    ids = [a.id for a in ctx.agents]
+    self.state = normalize(self.state, ids, self.ids)
+    self.ids = ids
+    ctx.selected, ctx.open = self.state.selected, self.state.open
+    if w < MIN_W or h < MIN_H:
+      grid = Grid(w, h)
+      grid.put(0, 0, "swd: too small"[:w], "overlay1")
+      return View(grid, ctx)
+    if layout.compact(self.mode, w):
+      lines = layout.popup_body(ctx, w, h)
+    else:
+      lines = layout.cli_body(ctx, w, h)
+    return View(Grid.from_lines(lines, w, h), ctx)
+
+  def layout_mode(self, w):
+    return "popup" if layout.compact(self.mode, w) else "cli"
+
+  def apply(self, ev, w=None):
+    mode = self.mode if w is None else self.layout_mode(w)
+    self.state, action = reduce(self.state, self.ids, ev, mode)
+    if mode == "cli" and self.state.open:
+      self.state = self.state._replace(open=False)  # the wide CLI has no drill-in
+    return action
+
+
+# ---------- the loop ----------
+
+def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
+  """Run the dashboard until the user quits. Returns the exit status."""
+  if mode == "popup" and tier is None and client_width_ is None:
+    client_width_ = client_width()
+  dash = Dash(mode, tier, client_width_)
+  dash.refresh()
+  with Terminal(fd_in, fd_out) as term:
+    cols, rows = term.size()
+    dash.set_width(cols)
+    prev = None
+    view = None
+    period = 1.0
+    due = polled = 0.0
+    repaint = True
+    full = True
+    while True:
+      now = time.monotonic()
+      if repaint or now >= due:
+        view = dash.view(cols, rows)
+        out = to_ansi(view.grid, None if full else prev)
+        term.write(("\x1b[2J" if full and prev is not None else "") + out)
+        prev, full, repaint = view.grid, False, False
+        period = frame_period(view.ctx)
+        due = now + period
+      timeout = max(0.0, min(due, polled + POLL_S) - now)
+      for ev in term.wait(timeout):
+        if ev[0] == "resize":
+          cols, rows = term.size()
+          dash.set_width(cols)
+          full = repaint = True
+          continue
+        if ev[0] == "click":
+          if cols < MIN_W or rows < MIN_H:
+            continue
+          view.ctx.selected, view.ctx.open = dash.state  # earlier events in this batch
+          mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2])
+          if mapped is None:
+            continue
+          ev = mapped
+        action = dash.apply(ev, cols)
+        repaint = True
+        if action is None:
+          continue
+        if action[0] == "quit":
+          return 0
+        if action[0] == "redraw":
+          full = True
+        elif action[0] == "toggle":
+          dash.toggle(action[1])
+        elif action[0] == "jump":
+          if jump(dash.rec(action[1]) or {}) and mode == "popup":
+            return 0
+      if time.monotonic() >= polled + POLL_S:
+        polled = time.monotonic()
+        if dash.refresh():
+          repaint = True
+
+
+def main(argv):
+  mode, tier, cw = "cli", None, None
+  args = list(argv)
+  try:
+    while args:
+      a = args.pop(0)
+      if a == "--popup":
+        mode = "popup"
+      elif a == "--cli":
+        mode = "cli"
+      elif a == "--tier":
+        tier = args.pop(0)
+        if tier not in glyphs.TIERS:
+          raise ValueError(tier)
+      elif a == "--client-width":
+        cw = int(args.pop(0))
+      else:
+        raise ValueError(a)
+  except (ValueError, IndexError):
+    sys.stderr.write("usage: swd dash [--popup | --cli] [--tier nerd|plain] [--client-width N]\n")
+    return 2
+  if not (os.isatty(0) and os.isatty(1)):
+    sys.stderr.write("swd: the dashboard needs a terminal\n")
+    return 2
+  return run(mode, tier, cw)
+
+
+if __name__ == "__main__":
+  sys.exit(main(sys.argv[1:]))

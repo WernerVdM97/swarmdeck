@@ -1,0 +1,36 @@
+{
+  "label": "Interrupt",
+  "env": {
+    "CLAUDE_CODE_ENTRYPOINT": "cli",
+    "CLAUDE_EFFORT": "medium",
+    "SWD_ESTIMATOR": "1",
+    "CLAUDE_CODE_CHILD_SESSION": "1",
+    "CLAUDE_PID": "76280",
+    "CLAUDE_PROJECT_DIR": "/home/user/projects/demo",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS": "0",
+    "SWD_P1_LOG": "/home/user/probe/log.jsonl",
+    "TMUX": "/tmp/tmux-1000/swdtest-p0b,76277,0",
+    "CLAUDE_CODE_CHILD_NOTES_DIR": "/tmp/claude-1000/-home-user-projects-demo/d1caab61-a43b-4e55-8e2e-846c604fa6a7/started",
+    "TMUX_PANE": "%0",
+    "CLAUDE_CODE_SESSION_ATTENDED": "1",
+    "CLAUDE_CODE_EXECPATH": "/home/user/.local/share/claude/versions/2.1.339",
+    "CLAUDE_CODE_SESSION_ID": "d1caab61-a43b-4e55-8e2e-846c604fa6a7",
+    "CLAUDECODE": "1",
+    "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/cc-socks/76280.sock"
+  },
+  "payload": {
+    "session_id": "d1caab61-a43b-4e55-8e2e-846c604fa6a7",
+    "transcript_path": "/home/user/.claude/projects/-home-user-projects-demo/d1caab61-a43b-4e55-8e2e-846c604fa6a7.jsonl",
+    "cwd": "/home/user/projects/demo",
+    "scratchpad_dir": "/tmp/claude-1000/s/927486925788/scratchpad",
+    "prompt_id": "4e6faa89-b566-4949-aa8f-200c660edeb4",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "Interrupt",
+    "source": "user",
+    "reason": "stop",
+    "via": "terminal"
+  }
+}

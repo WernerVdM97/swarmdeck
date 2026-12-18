@@ -1,0 +1,22 @@
+  58|╭─ swd ──────────────────────────────────────────────────╮|
+  58|│  42%  2.1h    18%  4d                ▄▆▂▄█▅▆   14:32 │|
+  58|│────────────────────────────────────────────────────────│|
+  58|│ 󰹇 Gizmos to Prawn: dispatch note           17m  ↵ jump │|
+  58|│                                                        │|
+  58|│ 󰢚 󰄬 PLC poll timeout                                   │|
+  58|│     observer  fix/poll-timeout           󰝖 4/4    󰔛 2m│|
+  58|│ 󰚩 󰒲 Pallet label reprint                               │|
+  58|│     acmepc  develop                  󰾋   󰝖 30%    󰔛 7m│|
+  58|│ 󰯉 󰐊 Agent-tasks spec UX/UI                             │|
+  58|│     devtools  main                       󰝖 60%   󰔛 12m│|
+  58|│     ├ 󰄬 scrape flightdeck  general-pur…           󰔛 10m│|
+  58|│     ├ 󰐊 glyph research  Explore                    󰔛 2m│|
+  58|│     └ 󰐊 tmux status options  Explore              󰔛 40s│|
+  58|│▌󰯉 󰐊 swd emit core                                      │|
+  58|│     devtools 󰙅 swd-emit             󰓧 4   󰝖 3/7    󰔛 4m│|
+  58|│     ├ 󰄬 event schema  Explore                      󰔛 5m│|
+  58|│     └ 󰐊 ordering test  test-runner                 󰔛 1m│|
+  58|│                                                        │|
+  58|│────────────────────────────────────────────────────────│|
+  58|│ Σ 3.12 $/d  │  󰧑 0.22 $/m   󰂚 bell                     │|
+  58|╰────────────────────────────────────────────────────────╯|

@@ -1,0 +1,19 @@
+{
+  "name": "swarmdeck",
+  "owner": {
+    "name": "WernerVdM97"
+  },
+  "metadata": {
+    "description": "swarmdeck: a cyberdeck for your agent swarm"
+  },
+  "plugins": [
+    {
+      "name": "swarmdeck",
+      "source": "./integrations/claude",
+      "description": "Hooks that feed the swarmdeck dashboard (needs the swd command on PATH).",
+      "version": "0.1.0",
+      "homepage": "https://github.com/WernerVdM97/swarmdeck",
+      "license": "MIT"
+    }
+  ]
+}

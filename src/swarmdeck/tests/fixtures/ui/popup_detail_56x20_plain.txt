@@ -1,0 +1,20 @@
+  56| 5h 42%  2.1h   7d 18%  4d              ▄▆▂▄█▅▆   14:32 |
+  56|────────────────────────────────────────────────────────|
+  56| ! Gizmos to Prawn: dispatch note           17m  ↵ jump |
+  56|                                                        |
+  56| ‹ δ swd emit core                           45% 3/7  4m|
+  56|    devtools swd-emit                                   |
+  56|                                                        |
+  56|  ┃ ✓ 2 done  state store … emit CLI                    |
+  56|  ┃ ✓ event ordering                                    |
+  56|  ┃ > ledger                                     bash 1m|
+  56|    → fix the ordering test                             |
+  56|  │ - tmux options                                      |
+  56|  │ - tests                                             |
+  56|  │ - docs                                              |
+  56| ↻ bash: pytest -x failed 4 times on the same test      |
+  56|                                                        |
+  56|  sonnet     medium        ctx 48%     mcp 1            |
+  56|  cache 88%  55m           ↑ 233k      ↓ 21k            |
+  56|────────────────────────────────────────────────────────|
+  56| Σ 3.12 $/d  │  est 0.22 $/m   bell                     |

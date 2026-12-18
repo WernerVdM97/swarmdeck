@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swarmdeck"
+dynamic = ["version"]
+description = "A cyberdeck for your agent swarm: a dashboard that shows which agent needs you next."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = []
+authors = [{ name = "WernerVdM97" }]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+]
+
+[project.urls]
+Homepage = "https://github.com/WernerVdM97/swarmdeck"
+
+[project.scripts]
+swd = "swarmdeck.cli:main"
+swarmdeck = "swarmdeck.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "swarmdeck.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+exclude = ["swarmdeck.tests", "swarmdeck.tests.*"]

@@ -1,0 +1,22 @@
+  58|╭─ swd ──────────────────────────────────────────────────╮|
+  58|│  42%  2.1h    18%  4d                ▄▆▂▄█▅▆   14:32 │|
+  58|│────────────────────────────────────────────────────────│|
+  58|│ 󰹇 Gizmos to Prawn: dispatch note           17m  ↵ jump │|
+  58|│                                                        │|
+  58|│ ‹ 󰚩 Gizmos to Prawn: dispatch note     󰝖 70% 5/8  󰔛 17m│|
+  58|│    acmepc 󰙅 gizmos-port · 󰔖 AB-1979 · 󰓂 #2044          │|
+  58|│                                                        │|
+  58|│  ┃ 󰄬 2 done  read gizmos template … map fields         │|
+  58|│  ┃ 󰄬 port layout                                       │|
+  58|│  ┃ 󰄬 fonts and images                                  │|
+  58|│  ┃ 󰄬 totals block                                      │|
+  58|│  ┃ 󰪡 page size                                         │|
+  58|│  ┃   󱜸 question: A4 or letter for the dispatch note?   │|
+  58|│  │ 󰝦 tests                                             │|
+  58|│  │ 󰝦 clean up                                          │|
+  58|│                                                        │|
+  58|│  󰯉 opus     󰧑 high        󰆼 61%       󰚥 3              │|
+  58|│  󱐋 96%      8m            󰜷 412k      󰜮 38k            │|
+  58|│────────────────────────────────────────────────────────│|
+  58|│ Σ 3.12 $/d  │  󰧑 0.22 $/m   󰂚 bell                     │|
+  58|╰────────────────────────────────────────────────────────╯|

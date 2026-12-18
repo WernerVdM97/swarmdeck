@@ -1,0 +1,7 @@
+# Omarchy colors.toml style: spaces around = and quoted values
+[colors]
+mode = "light"
+base = "#faf4ed"
+text = "#575279"
+red = "#b4637a"
+peach = "#d7827e"

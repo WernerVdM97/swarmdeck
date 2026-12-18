@@ -1,0 +1,384 @@
+{
+  "now": 1796733120,
+  "selected": "swd-emit",
+  "records": [
+    {
+      "id": "gizmos-port",
+      "state": "waiting",
+      "ts": 1796732100,
+      "state_since": 1796732100,
+      "pane": "%1",
+      "window": "1",
+      "cwd": "/home/user/p/acmepc-wt/gizmos-port",
+      "repo": "acmepc",
+      "label": "Gizmos to Prawn: dispatch note",
+      "branch": "AB-1979-gizmos-prawn",
+      "worktree": "gizmos-port",
+      "progress": "5/8",
+      "estimate": 70,
+      "why": "question: A4 or letter for the dispatch note?",
+      "model": "opus",
+      "effort": "high",
+      "context": 61,
+      "mcp": 3,
+      "tokens_in": 412000,
+      "tokens_out": 38000,
+      "next": "answer the page-size question",
+      "milestones": [
+        {
+          "label": "read gizmos template",
+          "done": true
+        },
+        {
+          "label": "map fields",
+          "done": true
+        },
+        {
+          "label": "port layout",
+          "done": true
+        },
+        {
+          "label": "fonts and images",
+          "done": true
+        },
+        {
+          "label": "totals block",
+          "done": true
+        },
+        {
+          "label": "page size",
+          "done": false
+        },
+        {
+          "label": "tests",
+          "done": false
+        },
+        {
+          "label": "clean up",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "agent-tasks-spec-ux-ui",
+      "state": "running",
+      "ts": 1796732400,
+      "state_since": 1796732400,
+      "pane": "%2",
+      "window": "2",
+      "cwd": "/home/user/devtools",
+      "repo": "devtools",
+      "label": "Agent-tasks spec UX/UI",
+      "branch": "main",
+      "estimate": 60,
+      "model": "opus",
+      "effort": "xhigh",
+      "context": 23,
+      "mcp": 10,
+      "tokens_in": 688000,
+      "tokens_out": 52000,
+      "next": "publish the picker",
+      "milestones": [
+        {
+          "label": "research TUI patterns",
+          "done": true
+        },
+        {
+          "label": "wireframe",
+          "done": true
+        },
+        {
+          "label": "picker artifact",
+          "done": false
+        },
+        {
+          "label": "pick options",
+          "done": false
+        },
+        {
+          "label": "write ux.md",
+          "done": false
+        }
+      ],
+      "tool": "web fetch",
+      "tool_since": 1796733106
+    },
+    {
+      "id": "agent-tasks-spec-ux-ui-sub1",
+      "parent": "agent-tasks-spec-ux-ui",
+      "state": "done",
+      "ts": 1796732520,
+      "state_since": 1796732520,
+      "agent_type": "general-purpose",
+      "label": "scrape flightdeck"
+    },
+    {
+      "id": "agent-tasks-spec-ux-ui-sub2",
+      "parent": "agent-tasks-spec-ux-ui",
+      "state": "running",
+      "ts": 1796732980,
+      "state_since": 1796732980,
+      "agent_type": "Explore",
+      "label": "glyph research"
+    },
+    {
+      "id": "agent-tasks-spec-ux-ui-sub3",
+      "parent": "agent-tasks-spec-ux-ui",
+      "state": "running",
+      "ts": 1796733080,
+      "state_since": 1796733080,
+      "agent_type": "Explore",
+      "label": "tmux status options"
+    },
+    {
+      "id": "swd-emit",
+      "state": "running",
+      "ts": 1796732880,
+      "state_since": 1796732880,
+      "pane": "%3",
+      "window": "3",
+      "cwd": "/home/user/devtools-wt/swd-emit",
+      "repo": "devtools",
+      "label": "swd emit core",
+      "branch": "feat/swd-emit",
+      "worktree": "swd-emit",
+      "progress": "3/7",
+      "estimate": 45,
+      "loop": 4,
+      "model": "sonnet",
+      "effort": "medium",
+      "context": 48,
+      "mcp": 1,
+      "tokens_in": 233000,
+      "tokens_out": 21000,
+      "next": "fix the ordering test",
+      "milestones": [
+        {
+          "label": "state store",
+          "done": true
+        },
+        {
+          "label": "emit CLI",
+          "done": true
+        },
+        {
+          "label": "event ordering",
+          "done": true
+        },
+        {
+          "label": "ledger",
+          "done": false
+        },
+        {
+          "label": "tmux options",
+          "done": false
+        },
+        {
+          "label": "tests",
+          "done": false
+        },
+        {
+          "label": "docs",
+          "done": false
+        }
+      ],
+      "loop_text": "bash: pytest -x failed 4 times on the same test",
+      "tool": "bash",
+      "tool_since": 1796733058
+    },
+    {
+      "id": "swd-emit-sub1",
+      "parent": "swd-emit",
+      "state": "done",
+      "ts": 1796732820,
+      "state_since": 1796732820,
+      "agent_type": "Explore",
+      "label": "event schema"
+    },
+    {
+      "id": "swd-emit-sub2",
+      "parent": "swd-emit",
+      "state": "running",
+      "ts": 1796733058,
+      "state_since": 1796733058,
+      "agent_type": "test-runner",
+      "label": "ordering test"
+    },
+    {
+      "id": "plc-poll-timeout",
+      "state": "done",
+      "ts": 1796733000,
+      "state_since": 1796733000,
+      "pane": "%4",
+      "window": "4",
+      "cwd": "/home/user/p/observer",
+      "repo": "observer",
+      "label": "PLC poll timeout",
+      "branch": "fix/poll-timeout",
+      "progress": "4/4",
+      "estimate": 100,
+      "model": "sonnet",
+      "effort": "low",
+      "context": 12,
+      "mcp": 0,
+      "tokens_in": 96000,
+      "tokens_out": 11000,
+      "next": "review and push",
+      "milestones": [
+        {
+          "label": "reproduce",
+          "done": true
+        },
+        {
+          "label": "retry with backoff",
+          "done": true
+        },
+        {
+          "label": "test",
+          "done": true
+        },
+        {
+          "label": "changelog",
+          "done": true
+        }
+      ]
+    },
+    {
+      "id": "pallet-label-reprint",
+      "state": "quiet",
+      "ts": 1796732700,
+      "state_since": 1796732700,
+      "pane": "%5",
+      "window": "5",
+      "cwd": "/home/user/p/acmepc",
+      "repo": "acmepc",
+      "label": "Pallet label reprint",
+      "branch": "develop",
+      "estimate": 30,
+      "drift": 1,
+      "model": "haiku",
+      "effort": "medium",
+      "context": 35,
+      "mcp": 3,
+      "tokens_in": 120000,
+      "tokens_out": 9000,
+      "next": "wake it or stop it",
+      "milestones": [
+        {
+          "label": "find reprint path",
+          "done": true
+        },
+        {
+          "label": "label template",
+          "done": false
+        },
+        {
+          "label": "printer queue",
+          "done": false
+        }
+      ],
+      "drift_text": "editing migrations the goal never mentioned"
+    },
+    {
+      "id": "weekly-summary",
+      "state": "error",
+      "ts": 1796733060,
+      "state_since": 1796733060,
+      "pane": "%6",
+      "window": "2",
+      "cwd": "/home/user/notes",
+      "repo": "notes",
+      "label": "Weekly summary",
+      "branch": "main",
+      "why": "rate limit: 5-hour window",
+      "model": "sonnet",
+      "effort": "high",
+      "context": 9,
+      "mcp": 0,
+      "tokens_in": 31000,
+      "tokens_out": 2000,
+      "next": "retry after the window resets"
+    },
+    {
+      "id": "headless-1",
+      "state": "running",
+      "ts": 1796733090,
+      "state_since": 1796733090,
+      "headless": true,
+      "source": "pulse",
+      "label": "inbox-triage"
+    },
+    {
+      "id": "headless-2",
+      "state": "done",
+      "ts": 1796732820,
+      "state_since": 1796732820,
+      "headless": true,
+      "source": "pi -p",
+      "label": "summarise PR"
+    }
+  ],
+  "facts": {
+    "clock": "14:32",
+    "limits": {
+      "h5": {
+        "pct": 42,
+        "reset": "2.1h"
+      },
+      "wk": {
+        "pct": 18,
+        "reset": "4d"
+      }
+    },
+    "usage_7d": [
+      2.1,
+      3.4,
+      0.8,
+      1.9,
+      4.4,
+      2.8,
+      3.12
+    ],
+    "estimator": {
+      "month": 0.22,
+      "today": 0.01,
+      "cap": 0.05
+    },
+    "toggles": {
+      "est": true,
+      "bell": true
+    },
+    "git": {
+      "gizmos-port": {
+        "jira": "AB-1979",
+        "pr": 2044
+      }
+    },
+    "cache": {
+      "gizmos-port": {
+        "hit": 96,
+        "expires": 1796733600
+      },
+      "agent-tasks-spec-ux-ui": {
+        "hit": 91,
+        "expires": 1796736660
+      },
+      "swd-emit": {
+        "hit": 88,
+        "expires": 1796736420
+      },
+      "plc-poll-timeout": {
+        "hit": 94,
+        "expires": 1796736600
+      },
+      "pallet-label-reprint": {
+        "hit": 72,
+        "expires": 0
+      },
+      "weekly-summary": {
+        "hit": 40,
+        "expires": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+# Architecture
+
+`swd` shows what your coding agents are doing without opening their panes. Each tmux tab carries a face, a state glyph and progress; one tile in the status line counts agents per state; a popup or full-screen dashboard lists them; transitions can ring the bell or raise a banner. It also keeps statusline facts (limits, context, cache), a 30-day usage ledger and an optional progress estimator.
+
+## How it fits
+
+There is no daemon. Agents push events, swd stores them as files and publishes pre-rendered strings as tmux options; tmux formats only pick a variant.
+
+```
+Claude hooks -> swd hook claude EVENT --\
+other harness -> swd emit --------------+-> <state>/agents/<id>.json -> tmux options -> tabs, tile
+statusline   -> swd statusline ---------/        |
+                                                 +-> ledger/, facts.json, estimator/
+```
+
+- Hooks are silent and never fail: a missing, slow or failing swd prints nothing and does not stop an agent. Every hook is `async` except `SessionEnd`, which runs synchronously with a 2 s timeout so the agent's record is reaped before Claude exits.
+- Time-based work (quiet after N minutes, reaping dead panes, timers) runs in `swd tick`, called from a `#()` job in the tmux status line at most once per 10 s per server.
+- tmux hooks run `swd seen` on pane focus (a `done` turns `idle`) and `swd tick` when a pane, window or session goes away.
+- The launcher is stdlib-only Python 3.9+ and resolves its own real path, so a symlink to `bin/swd` finds `src/swarmdeck/`.
+
+## Files
+
+| Path | Holds |
+| --- | --- |
+| `bin/swd`, `src/swarmdeck/` | launcher and package; `src/swarmdeck/tests/` is `unittest`, stdlib only |
+| `~/.local/state/swarmdeck/` | state root, `700`; override with `SWD_STATE_DIR` (default follows `$XDG_STATE_HOME`) |
+| `…/agents/<id>.json` | one record per agent, atomic writes, `700` dir |
+| `…/ledger/` | one JSON file per local day plus `sessions.json`, 30 days, digests only |
+| `…/estimator/` | locks, spawn markers, the per-day unbooked-cost sidecar and an empty working dir |
+| `…/facts.json`, `…/faces.json` | statusline facts; the face (species) saved per repo |
+| `~/.config/swarmdeck/swarmdeck.conf` | settings, `KEY=value`, parsed and never sourced; override with `SWD_CONFIG` (default follows `$XDG_CONFIG_HOME`) |
+
+All files under the state root are `600` and its directories `700`. swd sets these itself.
+
+## Dashboard
+
+Two layouts. The compact one is the popup and any terminal under 90 columns (a phone over ssh): header with the limits, sparkline and clock, the agent list, a drill-in per agent, and the footer. The wide CLI (90 columns or more) adds the SWD chip and one count pill per state (waiting, error, done, quiet, running, idle; a new session counts as idle) to the header and shows the detail beside the list.
+
+- Skeleton: every slot renders even when nothing is known yet, as a dim `-`, so pills stay in place. A pill that is switched off is dimmed and struck through.
+- Footer: `Σ 5.92 USD/d` is today's spend across agents; the estimator pill shows today against the cap and the month, `paused` in red past the cap. The wide CLI says "estimator", the compact layout only its glyph.
+- States: a session that has not been prompted yet is `spawned`, drawn in lavender with its own glyph; it counts as idle and turns idle after 10 minutes.
+- Titles: the row title is the transcript's custom title, else its AI title, else worktree, branch or repo. When it does not fit, the estimator's short title (24 characters) is used.
+- Faces: one per git repo, resolved from the working directory with git (a subfolder or a `cd` keeps the repo's face). A session outside any repo gets a face no repo holds, picked from its id and never saved; the folder name is never used as a key. Once a session has a repo it keeps it when the agent `cd`s out of git, and the drill-in reads the git line from that repo. The pool has eight species, so two repos can share one.
+- Subagents: listed under their parent with title (the parent's Agent description, else the agent type), progress and time, no git line. They turn done at `SubagentStop` and leave at the parent's next prompt.
+- Roadmap: the agent's own task list (TodoWrite or the Task tools) when it has one, else the estimator's steps. Steps are done, skipped (struck), pending or suggested follow-ups (italic with a lightbulb icon, at most three). The drill-in shows the current step and the next two, then `+N more`.
+- Drill-in (compact layout): the heading carries the progress pill beside the timer and the links on the git row (`myrepo ⑂ main · AB-1933 · #2044`). The running tool sits at the right of the current step when it fits. The next action shows under the current step only when it says something the step does not (under 60 % of the step's words). The facts are two rows of icons in four columns at the bottom, like the statusline; the plain tier names the bare numbers (`ctx`, `mcp`, `cache`). The wide CLI keeps the progress row and the labelled facts.
+- Loop and drift: a loop is three identical tool calls in a row (free, from the hooks) or the estimator's opinion; drift (work the prompt did not ask for) comes from the estimator only and shows after two grades in a row say so (the count restarts with each plan). Both wrap to two rows, the second ending in an ellipsis when the text is longer.
+- Links: the Jira key comes from the first source that has one: the branch, the open PR's title, the session title, then the first prompt that names a key. More than one key in that source shows the first and `+N`. The PR title is not in the statusline payload, so the feed runs `gh pr view` detached when a PR appears and at most hourly after that (every 5 minutes after a failure); without `gh` the PR source is skipped.
+
+## Privacy
+
+Agent records hold facts, not conversation: state, working directory, repo, branch, tool name, progress, the session title Claude wrote into the transcript, the task list's step names, Jira keys found in a prompt or the PR title (the keys only) and the path of Claude's transcript. The ledger holds counters, model names and timestamps only, for 30 days. Neither stores a tool input or a tool result. With the estimator on, what it sends and keeps is described in [estimator.md](estimator.md).

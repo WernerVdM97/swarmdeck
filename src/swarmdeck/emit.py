@@ -1,0 +1,353 @@
+"""swd emit: one event in (flags or JSON on stdin), applied to the agent's record.
+
+Exit codes: 0 done (including stale or ignored events), 1 internal failure,
+2 invalid input. Never raises: an adapter must not break an agent session.
+"""
+import errno
+import fcntl
+import json
+import math
+import os
+import sys
+import time
+
+from . import alert, config, state, store
+
+EVENTS = frozenset(["spawn", "prompt", "tool_start", "tool_end", "compact", "compact_end",
+                    "wait", "done", "error", "interrupt", "seen", "end"])
+
+# flag -> field type: str, int, float, "num" (number when parseable, else text), bool
+_FLAGS = {
+  "id": str, "event": str, "ts": float, "pane": str, "pid": int, "window": str,
+  "cwd": str, "parent": str, "headless": bool, "tool": str, "kind": str,
+  "label": str, "source": str, "tool_id": str,
+  "progress": "num", "estimate": "num", "context": "num",
+}
+_STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id")
+_ALIASES = {"tool-id": "tool_id"}
+MAX_PID = 2 ** 31 - 1
+
+FUTURE_SLACK = 5
+PUBLISH_WAIT = 1.0  # seconds a publisher waits for another one before skipping
+
+
+class UsageError(Exception):
+  pass
+
+
+def publish(records):
+  """Called after every applied change with all records. Writes them to tmux when inside
+  it (or SWD_TMUX_SOCKET names a server); a silent no-op otherwise. tmuxio is imported
+  only then, so emitting outside tmux does not pay for it. The roll-up file is written either
+  way (tools that are not tmux read it), and a failure there never reaches the caller."""
+  try:
+    from . import rollup
+    rollup.write(records)
+  except Exception:
+    pass
+  if os.environ.get("TMUX") or os.environ.get("SWD_TMUX_SOCKET"):
+    from . import tmuxio
+    tmuxio.publish(records)
+
+
+def server_socket(env=None):
+  """The tmux server socket path in play, None outside tmux (tmuxio loads only then)."""
+  env = os.environ if env is None else env
+  if not (env.get("TMUX") or env.get("SWD_TMUX_SOCKET")):
+    return None
+  from . import tmuxio
+  return tmuxio.server_socket(env)
+
+
+def stamp_socket(ev, env=None):
+  """Mark an event that carries a pane with its tmux server, so a record can tell
+  whose pane it is (pane ids repeat across servers, and across restarts of one: hence
+  the server's pid too)."""
+  if ev.get("pane"):
+    sock = server_socket(env)
+    if sock:
+      ev["tmux_socket"] = sock
+      from . import tmuxio
+      pid = tmuxio.server_pid(os.environ if env is None else env)
+      if pid:
+        ev["tmux_pid"] = pid
+  return ev
+
+
+def _lock_publishing():
+  """fd holding the publish lock; None when it stays busy for PUBLISH_WAIT; False when
+  locking is impossible here, so the publish goes ahead unlocked."""
+  try:
+    store._ensure_dir()
+    fd = os.open(os.path.join(store.state_root(), ".publish.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+  except OSError:
+    return False
+  deadline = time.time() + PUBLISH_WAIT
+  while True:
+    try:
+      fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+      return fd
+    except OSError as e:
+      if e.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
+        os.close(fd)
+        return False
+      if time.time() >= deadline:
+        os.close(fd)
+        return None
+    time.sleep(0.01)
+
+
+def safe_publish(records=None, publish=None):
+  """Publish live records (loaded here when None); nothing it does can fail the caller.
+
+  Load, scan and write happen under one lock, so a stale snapshot cannot overwrite a
+  newer one. A publisher still locked out after PUBLISH_WAIT skips: the next event or
+  tick publishes the newer state."""
+  try:
+    fd = _lock_publishing()
+    if fd is None:
+      return
+    try:
+      # looked up late so tests can swap the module attribute
+      pub = publish or globals()["publish"]
+      pub(live(store.load_all()) if records is None else records)
+    finally:
+      if fd is not False:
+        os.close(fd)  # closing drops the flock
+  except Exception:
+    pass
+
+
+def _num(s):
+  for conv in (int, float):
+    try:
+      return conv(s)
+    except ValueError:
+      pass
+  return s
+
+
+def parse_args(argv):
+  """Flags -> event dict. Raises UsageError."""
+  ev = {}
+  i = 0
+  while i < len(argv):
+    arg = argv[i]
+    i += 1
+    if not arg.startswith("--"):
+      raise UsageError("unexpected argument %r" % arg)
+    name, eq, val = arg[2:].partition("=")
+    name = _ALIASES.get(name, name)
+    kind = _FLAGS.get(name)
+    if kind is None:
+      raise UsageError("unknown flag --%s" % name)
+    if kind is bool:
+      ev[name] = (val.lower() not in ("0", "false", "no")) if eq else True
+      continue
+    if not eq:
+      if i >= len(argv):
+        raise UsageError("--%s needs a value" % name)
+      val = argv[i]
+      i += 1
+    if kind == "num":
+      ev[name] = _num(val)
+    elif kind is str:
+      ev[name] = val
+    else:
+      try:
+        ev[name] = kind(val)
+      except ValueError:
+        raise UsageError("--%s needs a number, got %r" % (name, val))
+  return ev
+
+
+def _is_num(v):
+  return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _clean_ts(ts):
+  """Seconds as float. Absent -> now; > 1e11 is milliseconds (JS adapters); future -> now."""
+  now = time.time()
+  if ts is None:
+    return now
+  try:
+    ts = float(ts) if _is_num(ts) else None
+  except OverflowError:
+    ts = None
+  if ts is None or not math.isfinite(ts):
+    raise UsageError("ts must be a finite number of seconds")
+  if ts > 1e11:
+    ts /= 1000.0
+  # A future ts would make every later real event look stale
+  return now if ts > now + FUTURE_SLACK else ts
+
+
+def validate(ev):
+  """Check required fields and types in place. Raises UsageError.
+
+  A missing ts stays missing: apply stamps it once the agent's lock is held.
+  """
+  if not isinstance(ev.get("id"), str) or not ev["id"]:
+    raise UsageError("id is required (non-empty string)")
+  if not isinstance(ev.get("event"), str) or ev["event"] not in EVENTS:
+    raise UsageError("event must be one of: %s" % " ".join(sorted(EVENTS)))
+  if ev.get("ts") is None:
+    ev.pop("ts", None)
+  else:
+    ev["ts"] = _clean_ts(ev["ts"])
+  pid = ev.get("pid")
+  if pid is not None and (not isinstance(pid, int) or isinstance(pid, bool)
+                          or not 1 <= pid <= MAX_PID):
+    raise UsageError("pid must be a positive integer up to %d" % MAX_PID)
+  for k in _STR_FIELDS:
+    if ev.get(k) is not None and not isinstance(ev[k], str):
+      raise UsageError("%s must be a string" % k)
+  if ev.get("headless") is not None and not isinstance(ev["headless"], bool):
+    raise UsageError("headless must be true or false")
+  return ev
+
+
+def _split_stdin_marker(argv):
+  """(argv without the marker, marker seen). Only a positional `-` is the marker;
+  a `-` consumed as a flag value stays."""
+  rest, found, i = [], False, 0
+  while i < len(argv):
+    a = argv[i]
+    i += 1
+    if a == "-":
+      found = True
+      continue
+    rest.append(a)
+    if (a.startswith("--") and "=" not in a and i < len(argv)
+        and _FLAGS.get(_ALIASES.get(a[2:], a[2:]), bool) is not bool):
+      rest.append(argv[i])
+      i += 1
+  return rest, found
+
+
+def build_event(argv, stdin=None):
+  """Event from argv; a lone `-` reads a JSON object from stdin first, flags override."""
+  ev = {}
+  argv, from_stdin = _split_stdin_marker(argv)
+  if from_stdin:
+    try:
+      raw = (stdin if stdin is not None else sys.stdin).read()
+      ev = json.loads(raw)
+    except (ValueError, OSError, RecursionError):
+      raise UsageError("stdin is not valid JSON")
+    if not isinstance(ev, dict):
+      raise UsageError("stdin JSON must be one object")
+  ev.update(parse_args(argv))
+  return validate(ev)
+
+
+def live(records):
+  """Records without `end` tombstones."""
+  return [r for r in records if r.get("state") != "gone"]
+
+
+def _in_tmux():
+  return bool(os.environ.get("TMUX") or os.environ.get("SWD_TMUX_SOCKET"))
+
+
+def _stage(old, new, box):
+  """The record to store for old -> new: new, carrying the alert dedupe marker. An alert
+  that is due is added to box["alerts"] (settings in box["settings"]). Outside tmux there
+  is nothing to ring, so nothing is decided and no marker is written."""
+  if not _in_tmux():
+    return new
+  found = None
+  if new.get("state") in alert.ALERT_STATES and (old or {}).get("state") != new["state"]:
+    if "settings" not in box:
+      box["settings"] = config.load()
+    found = alert.decide(old, new, box["settings"], time.time())
+    if found is not None:
+      from . import tmuxio
+      if not tmuxio.local_records([new]):  # another server's agent: its own hook rings
+        found = None
+  marker = alert.next_marker(new, found)
+  if found is None and marker == new.get("alerted"):
+    return new
+  staged = dict(new)
+  if marker is None:
+    staged.pop("alerted", None)
+  else:
+    staged["alerted"] = marker
+  if found is not None:
+    box.setdefault("alerts", []).append(found)
+  return staged
+
+
+def stage_alert(fn, box):
+  """Wrap a store.update function so the alert decision and its dedupe marker are made
+  inside the same locked write. Never fails the write."""
+  def wrapped(rec):
+    new = fn(rec)
+    if new is rec or not isinstance(new, dict):
+      return new
+    try:
+      return _stage(rec, new, box)
+    except Exception:
+      return new
+  return wrapped
+
+
+def deliver_alerts(box):
+  """Deliver what stage_alert collected, after the state write: one shared time budget,
+  nothing it does can fail the caller."""
+  try:
+    alerts = box.get("alerts") or []
+    if not alerts:
+      return
+    from . import tmuxio
+    end = time.monotonic() + tmuxio.BUDGET
+    for a in alerts:
+      try:
+        tmuxio.deliver(a, box.get("settings"), deadline=end)
+      except Exception:
+        pass
+  except Exception:
+    pass
+
+
+def apply(ev, box=None):
+  """Apply a validated event under the agent's lock. Returns the status, or None if
+  nothing changed. `box` collects alerts that fell due (see stage_alert)."""
+  seen = {}
+
+  def fn(rec):
+    e = ev
+    if e.get("ts") is None:
+      # stamped under the lock so it is never older than what is stored
+      e = dict(ev, ts=max(time.time(), rec["ts"] if rec else 0))
+    seen["status"], new = state.apply_event(rec, e)
+    return new
+
+  store.update(ev["id"], fn if box is None else stage_alert(fn, box))
+  return seen["status"] if seen.get("status") in ("applied", "gone") else None
+
+
+def _first_line(e):
+  return (str(e).splitlines() or [type(e).__name__])[0]
+
+
+def run(argv, stdin=None, publish=None):
+  try:
+    ev = build_event(argv, stdin)
+  except UsageError as e:
+    sys.stderr.write("swd emit: %s\n" % e)
+    return 2
+  except Exception as e:
+    sys.stderr.write("swd emit: invalid input (%s)\n" % type(e).__name__)
+    return 2
+  try:
+    stamp_socket(ev)
+    box = {}
+    changed = apply(ev, box) is not None
+  except Exception as e:
+    sys.stderr.write("swd emit: %s\n" % _first_line(e))
+    return 1
+  deliver_alerts(box)
+  if changed:
+    safe_publish(publish=publish)
+  return 0

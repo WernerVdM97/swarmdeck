@@ -1,0 +1,13 @@
+#!/bin/sh
+"exec" "python3" "-S" "$0" "$@"
+# swd launcher: resolves its own real path through symlinks (BSD and GNU alike),
+# puts <repo>/src on sys.path and hands over to swarmdeck.cli.
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(here), "src"))
+
+from swarmdeck.cli import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,20 @@
+  56| 5h 42%  2.1h   7d 18%  4d              ▄▆▂▄█▅▆   14:32 |
+  56|────────────────────────────────────────────────────────|
+  56| ! Gizmos to Prawn: dispatch note           17m  ↵ jump |
+  56|                                                        |
+  56| Ω ✓ PLC poll timeout                                   |
+  56|     observer fix/poll-timeout                 4/4    2m|
+  56| π z Pallet label reprint                               |
+  56|     acmepc develop                       ↝    30%    7m|
+  56| δ > Agent-tasks spec UX/UI                             |
+  56|     devtools main                             60%   12m|
+  56|     ├ ✓ scrape flightdeck  general-purpose          10m|
+  56|     ├ > glyph research  Explore                      2m|
+  56|     └ > tmux status options  Explore                40s|
+  56|▌δ > swd emit core                                      |
+  56|     devtools swd-emit                   ↻4    3/7    4m|
+  56|     ├ ✓ event schema  Explore                        5m|
+  56|     └ > ordering test  test-runner                   1m|
+  56|                                                        |
+  56|────────────────────────────────────────────────────────|
+  56| Σ 3.12 $/d  │  est 0.22 $/m   bell                     |

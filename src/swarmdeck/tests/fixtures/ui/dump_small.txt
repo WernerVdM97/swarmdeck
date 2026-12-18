@@ -1,0 +1,7 @@
+  20| swd   󰯉 3     12:04|
+  20| a long agen…       |
+  16|├ run    ab  x  |
+! 22|0123456789abcdefghijkl|
+! 28|over the right edge, twenty+|
+   8|cut me p|
+  ... 1 rows cut

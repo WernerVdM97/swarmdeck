@@ -1,0 +1,98 @@
+# Adapter conventions
+
+How to connect an agent harness to swarmdeck. An adapter turns whatever its harness exposes (hooks, an extension API, log lines) into `swd emit` calls. swarmdeck does the rest: state, tmux, dashboard, alerts. Claude Code is the reference adapter: `swd hook claude EVENT` (`src/swarmdeck/hook_claude.py`) with the plugin in `integrations/claude/`.
+
+## Events
+
+One event per call. State follows from the event; the adapter never sets state directly.
+
+| Event | Means | Resulting state |
+| --- | --- | --- |
+| `spawn` | the session exists, nobody has prompted it | `spawned` (only from `idle`) |
+| `prompt` | the user sent a prompt, a run starts | `running` |
+| `tool_start` | a tool call began | `running` |
+| `tool_end` | a tool call finished | `running` (only from an active state) |
+| `compact` | context compaction began | `running`, with the tool shown as `compacting` |
+| `compact_end` | compaction finished | `running`, or `idle` after a manual compaction (only after `compact`) |
+| `wait` | the agent needs the user: permission, a question, input | `waiting` |
+| `done` | the run finished | `done` (only from an active state) |
+| `error` | the run failed | `error` |
+| `interrupt` | the user interrupted | `idle` (needs an existing record) |
+| `seen` | the user looked at a finished run | `idle` (only from `done` or `error`; needs a record) |
+| `end` | the session is over | the record is reaped |
+
+States, most urgent first: `waiting`, `error`, `done`, `quiet`, `running`, `spawned`, `idle`. `quiet` is not an event: `swd tick` derives it when a running agent has been silent for five minutes with no tool in flight, and settles a `spawned` session nobody prompted for ten minutes to `idle`. An event that does not apply (a `done` for an agent that is idle, a late `tool_end` after an interrupt) is accepted and ignored, never an error.
+
+## Calling it
+
+```sh
+swd emit --id SESSION --event prompt --pane "$TMUX_PANE" --cwd "$PWD" --pid "$AGENT_PID" --source myharness
+echo '{"id":"SESSION","event":"tool_start","tool":"Bash","tool_id":"t1"}' | swd emit -
+```
+
+Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from stdin first, and flags override it. A flag takes `--name value` or `--name=value`; `--headless` alone means true.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | string, required | the agent's stable identity, see below |
+| `event` | string, required | one of the events above |
+| `ts` | seconds | when it happened; milliseconds are accepted when above 1e11; omitted means now; a future time is clamped to now |
+| `pane` | string | the tmux pane id (`%3`) the agent runs in |
+| `window` | string | the tmux window id, when known |
+| `pid` | integer | the agent process, never the adapter's shell |
+| `cwd` | string | the working directory; swd resolves the git repo from it |
+| `source` | string | the harness's lowercase name, the same as its `integrations/<harness>/` folder (`claude`); swd gates harness-specific work on it |
+| `headless` | boolean | no interactive UI: counted but not shown as a pane |
+| `parent` | string | the parent agent's `id`, for a subagent |
+| `tool`, `tool_id` (`--tool-id`) | string | the tool name and a unique id per call; `tool_end` and `wait` match on the id |
+| `kind` | string | for `wait`: `permission`, `question` or `input` |
+| `label` | string | a short title for the agent or subagent |
+| `progress` | number or text | for example `2/5` |
+| `estimate` | number | estimated completion, in percent |
+| `context` | number | context window use, in percent |
+
+Unknown flags are an error; unknown JSON keys are kept on the record unless swd owns them. The state machine's own fields (`state`, `state_since`, `tool_since`, `ticks`, `est` and the like) cannot be set from outside.
+
+Exit codes: `0` done, including events that were stale or ignored; `1` an internal failure (the state directory is unwritable, say); `2` invalid input, with one line on stderr. Both non-zero codes are for the adapter's own log: it must not pass them on to the agent.
+
+## Behaviour rules
+
+1. Never fail the agent. An adapter swallows every error, exits 0 to the harness and prints nothing into the agent's context. Some harnesses feed a hook's stdout back to the model.
+2. Never block the agent. Run asynchronously, except for the end event: `end` is the one call that should finish before the harness exits, so the record is reaped (Claude's `SessionEnd` is synchronous with a 2 second timeout).
+3. Be safe when late or out of order. Send the time the event happened as `ts`: swd drops an event older than the stored one as stale, so an async call that lands after its successor cannot undo it. After `end` only a newer `spawn` revives an agent.
+4. Guard for a missing swd. `command -v swd >/dev/null 2>&1 && swd emit ...; true`. A machine without swarmdeck must behave as before.
+5. Pick one stable `id` per agent and use it for every event. Use the harness's session id. A subagent gets its own `id` and `parent` set to the parent's; when the harness gives it none, derive one from the parent id and the subagent's own. Never use the working directory or the process id as the `id`: both repeat.
+6. Find the pane from `$TMUX_PANE`. A run with no pane, or one that inherits the pane of the process that started it without being interactive (Claude's `claude -p` does), should send `--headless` and no pane.
+7. Send the agent's own pid. A hook or extension often runs in a short-lived shell: find the agent's pid (an environment variable the harness sets, or a parent walk), because swd reaps records whose process has gone.
+8. Do not send content. No prompt, no tool input, no tool result. `label` is a short title, not a transcript.
+9. Send `wait` when the agent needs the user, with the tool and its id so the matching `tool_end` resumes it, and `kind`. Send `done` when the run finishes and `error` when it fails. Send `interrupt` for a user interrupt when the harness reports one.
+10. One-time work belongs in `spawn`, not in every event: `cwd` and `source` are cheap, but resolving anything costly (git, a transcript) is swd's job.
+
+## Layout of an adapter
+
+```
+integrations/<harness>/
+  README.md             what it hooks, which versions it was recorded against
+  <the harness files>   hooks.json, an extension, a plugin manifest
+
+src/swarmdeck/tests/
+  fixtures/<harness>/<Event>.json   one recorded payload per event, scrubbed of real names and paths
+  test_hook_<harness>.py            the replay tests
+```
+
+`integrations/<harness>/` holds only the harness's own files and a README. The replay tests stay under `src/swarmdeck/tests/` so one suite command runs everything. For Claude that is the plugin in `integrations/claude/` (`hooks/hooks.json`, `.claude-plugin/plugin.json`), with `fixtures/claude/` and `test_hook_claude.py`: one JSON payload per hook event, fed to the adapter with a fake clock and a temporary state directory, then the stored record and the tmux options are asserted. Do the same for a new harness: record real payloads once, strip anything personal, and replay them in tests that run without the harness installed.
+
+Adapters live in this repository so one change can update the event API and every adapter together. The event core (`emit.py`, `state.py`, `store.py`) never knows a harness: no names, versions or fixtures. Harness-specific code lives in modules named for the harness (`hook_claude.py`, `setup_claude.py`) or is gated on `source` (the Claude statusline feed in `statusfeed.py`, the `claude -p` estimator calls in `estimator.py`, the wiring in `cli.py`).
+
+## Compatibility
+
+Events and fields are stable within a major version and may be added in minor ones. An adapter already ignores non-zero exits, so an older swd rejecting a newer event is harmless: the event is lost, nothing breaks. `swd --version` prints the installed version (`swarmdeck 0.1.0`) for an adapter or a bug report to quote.
+
+## Checklist for a new adapter
+
+1. Map each harness event to an `swd emit` event; list the ones you ignore and why.
+2. Choose `id`, `pane`, `pid` and `headless` as above.
+3. Record a payload per event and write replay tests.
+4. Wrap every call: silent, async (except `end`), guarded by `command -v swd`.
+5. Run `swd doctor` and add a check for the new wiring if it can be detected.
+6. Add a row to the integrations table in the README.

@@ -1,0 +1,17 @@
+{
+  "name": "swarmdeck",
+  "version": "0.1.0",
+  "description": "Show which Claude Code session needs you next: hooks that feed the swarmdeck dashboard (needs the swd command on PATH).",
+  "author": {
+    "name": "WernerVdM97"
+  },
+  "homepage": "https://github.com/WernerVdM97/swarmdeck",
+  "repository": "https://github.com/WernerVdM97/swarmdeck",
+  "license": "MIT",
+  "keywords": [
+    "dashboard",
+    "tmux",
+    "agents",
+    "hooks"
+  ]
+}

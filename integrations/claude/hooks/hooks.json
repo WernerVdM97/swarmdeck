@@ -1,0 +1,220 @@
+{
+  "description": "swarmdeck: report agent state to the swd dashboard. Needs swd on PATH.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude SessionStart; true",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 || bash \"${CLAUDE_PLUGIN_ROOT}/hooks/hint.sh\"; true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude UserPromptSubmit; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PreToolUse; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PostToolUse; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PostToolUseFailure; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PermissionRequest; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PermissionDenied; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "elicitation_dialog|elicitation_url_dialog|elicitation_response|elicitation_complete",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude Notification; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude SubagentStart; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude SubagentStop; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PreCompact; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude PostCompact; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude Stop; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude StopFailure; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude Interrupt; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude TaskCreated; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude TaskCompleted; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude CwdChanged; true",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v swd >/dev/null 2>&1 && swd hook claude SessionEnd; true",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}
