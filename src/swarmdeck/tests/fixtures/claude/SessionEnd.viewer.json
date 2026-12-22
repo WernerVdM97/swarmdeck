@@ -1,0 +1,25 @@
+{
+ "label": "SessionEnd.viewer",
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": "cli",
+  "CLAUDE_CODE_CHILD_SESSION": "1",
+  "CLAUDE_PID": "87113",
+  "CLAUDE_PROJECT_DIR": "/home/user/projects/demo",
+  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS": "0",
+  "TMUX": "/tmp/tmux-1000/default,73000,0",
+  "CLAUDE_CODE_CHILD_NOTES_DIR": "/tmp/claude-1000/-home-user-projects-demo/290fa988-9dc1-46a7-9f1c-5d7d11501493/started",
+  "TMUX_PANE": "%1",
+  "CLAUDE_CODE_SESSION_ATTENDED": "1",
+  "CLAUDE_CONFIG_DIR": "/home/user/.claude",
+  "CLAUDE_CODE_SESSION_ID": "290fa988-9dc1-46a7-9f1c-5d7d11501493",
+  "CLAUDECODE": "1"
+ },
+ "payload": {
+  "session_id": "290fa988-9dc1-46a7-9f1c-5d7d11501493",
+  "transcript_path": "/home/user/.claude/projects/-home-user-projects-demo/290fa988-9dc1-46a7-9f1c-5d7d11501493.jsonl",
+  "cwd": "/home/user/projects/demo",
+  "prompt_id": "7b84955b-c7e5-4bfd-a0ff-325735820386",
+  "hook_event_name": "SessionEnd",
+  "reason": "other"
+ }
+}

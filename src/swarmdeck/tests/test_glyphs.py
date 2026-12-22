@@ -139,6 +139,7 @@ class TierTest(unittest.TestCase):
       "chevron": 0xF0140, "next": 0xF0054, "cache": 0xF140B, "cold": 0xF0717,
       "bell": 0xF009A, "soft": 0xF0208, "on": 0xF0521, "off": 0xF0A19,
       "up": 0xF0737, "down": 0xF072E, "mcp": 0xF06A5, "thinking": 0xF1344, "sum": 0x3A3,
+      "background": 0xF0247,  # ours: head.js had no background sessions (nf-md-flip_to_back)
     }
     self.assertEqual(set(glyphs.GLYPHS), set(want))
     for key, cp in want.items():
@@ -152,7 +153,7 @@ class TierTest(unittest.TestCase):
     want = {"five_hour": "5h", "seven_day": "7d", "usd": "USD", "pr": "PR", "loop": "\u21bb",
             "drift": "\u219d", "subagent": "+", "question": "!", "error": "\u2717",
             "next": "\u2192", "cache": "cache", "on": "on", "off": "off",
-            "up": "\u2191", "down": "\u2193", "mcp": "mcp", "sum": "\u03a3"}
+            "up": "\u2191", "down": "\u2193", "mcp": "mcp", "sum": "\u03a3", "background": "bg"}
     want.update({k: "" for k in blank})
     self.assertEqual({k: v[1] for k, v in glyphs.GLYPHS.items()}, want)
 

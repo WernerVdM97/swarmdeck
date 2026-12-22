@@ -27,9 +27,9 @@
 
 ## Dashboard keys
 
-Up and down or `j` and `k` move, Enter jumps to the pane, `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
+Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
 
-Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, and the wheel scrolls.
+Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). A headless run has no pane, so its face opens it too. In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, and the wheel scrolls.
 
 ## Doctor
 

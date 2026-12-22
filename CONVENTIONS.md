@@ -42,7 +42,8 @@ Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from
 | `pid` | integer | the agent process, never the adapter's shell |
 | `cwd` | string | the working directory; swd resolves the git repo from it. The first one an agent sends fixes its face for life, so send the folder it was started in with `spawn` |
 | `source` | string | the harness's lowercase name, the same as its `integrations/<harness>/` folder (`claude`); swd gates harness-specific work on it |
-| `headless` | boolean | no interactive UI: counted but not shown as a pane |
+| `headless` | boolean | no interactive UI: counted, and listed in a group of its own |
+| `bg` | string | the harness's id for an interactive session that runs in the background, without a pane: listed with the agents, with a background glyph. A later event with a `pane` clears it |
 | `parent` | string | the parent agent's `id`, for a subagent |
 | `tool`, `tool_id` (`--tool-id`) | string | the tool name and a unique id per call; `tool_end` and `wait` match on the id |
 | `kind` | string | for `wait`: `permission`, `question` or `input` |

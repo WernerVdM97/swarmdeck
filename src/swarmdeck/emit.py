@@ -20,10 +20,10 @@ EVENTS = frozenset(["spawn", "prompt", "tool_start", "tool_end", "compact", "com
 _FLAGS = {
   "id": str, "event": str, "ts": float, "pane": str, "pid": int, "window": str,
   "cwd": str, "parent": str, "headless": bool, "tool": str, "kind": str,
-  "label": str, "source": str, "tool_id": str,
+  "label": str, "source": str, "tool_id": str, "bg": str,
   "progress": "num", "estimate": "num", "context": "num",
 }
-_STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id")
+_STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id", "bg")
 _ALIASES = {"tool-id": "tool_id"}
 MAX_PID = 2 ** 31 - 1
 

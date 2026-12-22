@@ -606,35 +606,43 @@ class HeadlessTest(LayoutCase):
             rec("h2", "done", 300, headless=True, pane=None, source="pi -p", label="summarise PR")]
 
   def test_group_lines(self):
-    lines = layout.headless_lines(ctx_of(self.hl()), 62)
-    t = texts(lines)
+    r = layout.headless_list(ctx_of(self.hl()), 62)
+    t = texts(r.lines)
     self.assertEqual(t[0], " " + glyphs.glyph("chevron", "nerd") + " headless")
-    self.assertEqual(t[1][:3], "   ")
-    self.assertIn(glyphs.state_glyph("running", "nerd") + " pulse inbox-triage", t[1])
-    self.assertTrue(t[1].endswith("\U000F051B 30s"))
+    # done is more urgent than running, as in the list above it
+    self.assertIn(glyphs.state_glyph("done", "nerd") + " summarise PR", t[1])
+    self.assertIn("pi -p", t[2])
     self.assertTrue(t[2].endswith("\U000F051B 5m"))
-    self.assertEqual({l.w for l in lines[1:]}, {62})
+    self.assertIn(glyphs.state_glyph("running", "nerd") + " inbox-triage", t[3])
+    self.assertTrue(t[4].endswith("\U000F051B 30s"))
+    self.assertEqual({l.w for l in r.lines[1:]}, {62})
+    self.assertEqual(r.starts, [0, 3])  # the heading scrolls with the first one
 
   def test_none_headless_means_no_group(self):
-    self.assertEqual(layout.headless_lines(ctx_of([rec("1", "running")]), 62), [])
+    self.assertEqual(layout.headless_list(ctx_of([rec("1", "running")]), 62).lines, [])
 
   def test_a_record_without_a_pane_is_headless(self):
-    lines = layout.headless_lines(ctx_of([rec("1", "running", pane=None, source="claude", label="job")]), 62)
-    self.assertEqual(len(lines), 2)
+    ctx = ctx_of([rec("1", "running", pane=None, source="claude", label="job")])
+    self.assertEqual([a.id for a in ctx.headless], ["1"])
 
   def test_headless_is_not_in_the_agent_list(self):
     self.assertEqual(layout.agent_list(ctx_of(self.hl()), 62).lines, [])
 
-  def test_group_follows_the_list_after_a_blank_row_when_it_fits(self):
+  def test_the_order_is_agents_then_headless(self):
+    ctx = ctx_of([rec("1", "idle")] + self.hl())
+    self.assertEqual([a.id for a in ctx.order], ["1", "h2", "h1"])
+    self.assertEqual(ctx.agent("h1").id, "h1")
+
+  def test_group_follows_the_list_after_a_blank_row(self):
     body = texts(layout.popup_body(ctx_of([rec("1", "running")] + self.hl(), tier="plain"), 62, 14))
     i = next(i for i, t in enumerate(body) if t.startswith(" headless"))
     self.assertEqual(body[i - 1], "")
     self.assertEqual(i, 2 + 2 + 1)
 
-  def test_group_is_dropped_when_it_does_not_fit(self):
-    recs = [rec("1", "running")] + self.hl()
-    body = texts(layout.popup_body(ctx_of(recs, tier="plain"), 62, 8))
-    self.assertFalse(any("headless" in t for t in body))
+  def test_a_short_list_scrolls_to_the_selected_one(self):
+    ctx = ctx_of([rec("1", "running")] + self.hl(), tier="plain", selected="h1")
+    body = texts(layout.popup_body(ctx, 62, 8))
+    self.assertTrue(any("inbox-triage" in t for t in body))
 
   def test_headless_only_shows_the_group_without_the_empty_note(self):
     body = texts(layout.popup_body(ctx_of(self.hl(), tier="plain"), 62, 12))
@@ -642,7 +650,29 @@ class HeadlessTest(LayoutCase):
     self.assertFalse(any("no agents" in t for t in body))
 
   def test_plain_chevron_is_blank(self):
-    self.assertEqual(text(layout.headless_lines(ctx_of(self.hl(), tier="plain"), 62)[0]), " headless")
+    self.assertEqual(text(layout.headless_list(ctx_of(self.hl(), tier="plain"), 62).lines[0]), " headless")
+
+  def test_the_drill_in_opens_for_one(self):
+    body = texts(layout.popup_body(ctx_of(self.hl(), tier="plain", selected="h1", open=True), 62, 20))
+    self.assertTrue(any("\u2039" in t and "inbox-triage" in t for t in body))
+
+
+class BackgroundTest(LayoutCase):
+  def bg(self, **kw):
+    return rec("b1", "running", 30, pane=None, source="claude", bg="54d47e0c", label="nightly", repo="demo", **kw)
+
+  def test_it_is_in_the_list_with_its_glyph(self):
+    for tier, mark in (("nerd", "\U000F0247 demo"), ("plain", "bg demo")):
+      ctx = ctx_of([self.bg()], tier=tier)
+      self.assertEqual(([a.id for a in ctx.agents], ctx.headless), (["b1"], []))
+      self.assertIn(mark, texts(layout.agent_list(ctx, 62).lines)[1])
+      self.assertIn(mark, text(layout.panel_head(ctx, "b1", back=True, w=62)[1]))
+
+  def test_the_glyph_stays_while_a_tab_shows_it(self):
+    self.assertIn("bg demo", texts(layout.agent_list(ctx_of([dict(self.bg(), pane="%1")], tier="plain"), 62).lines)[1])
+
+  def test_no_glyph_on_the_others(self):
+    self.assertNotIn("bg ", texts(layout.agent_list(ctx_of([rec("1", "running")], tier="plain"), 62).lines)[1])
 
 
 class EmptyAndPopupTest(LayoutCase):
@@ -1204,8 +1234,6 @@ class PopupDetailTest(LayoutCase):
     ctx.selected = "gone"
     rows = texts(layout.popup_body(ctx, 62, 23))
     self.assertTrue(any("Weekly summary" in r for r in rows))
-    ctx.selected = "headless-1"
-    self.assertTrue(any("Weekly summary" in t for t in texts(layout.popup_body(ctx, 62, 23))))
 
   def test_open_keeps_the_frame_at_every_height_and_width(self):
     for tier in ("nerd", "plain"):

@@ -2,6 +2,10 @@
 
 File and line references are checked against `src/swarmdeck/`. Tick items rather than renumbering. The O numbers (O1 to O12) are stable item ids.
 
+## backlog
+
+- [ ] improve colours, especially hourglass
+
 ## Bugs
 
 - [x] The popup lists far more agents than there are tabs. Seen 17 Dec 2026: 3 tabs (one agent each), 9 rows: 3 sessions, 1 live subagent and 5 stray idle `main` rows (`<repo> ⑂ main`, 2.5 to 2.7h old)
@@ -41,16 +45,28 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 
 ## Headless and background sessions
 
-- [ ] Headless agents: the pill counts them (`▣ 2`) but the full-screen `swd` shows them only as `claude <session id>`: not selectable, clickable or scrollable, and no detail. The record already holds title, repo, model, context, tokens and state, so show them like a tab agent
+- [x] Headless agents: the pill counts them (`▣ 2`) but the full-screen `swd` shows them only as `claude <session id>`: not selectable, clickable or scrollable, and no detail. The record already holds title, repo, model, context, tokens and state, so show them like a tab agent
   - cause: `ctx.headless` rows are drawn after the list as plain lines (`ui/layout.py:610` to `:615`) and `agent()` returns none for them (`ui/layout.py:300`); the compact popup has the same group but the row limit cuts it off
   - needs: selectable rows in the same cursor order, Enter and click opening the drill-in, and scrolling that reaches them
-- [ ] Background sessions are not headless. A `claude --bg` session (hosted by the `cc-daemon` as `--bg-pty-host ... --fork-session`) has no `$TMUX_PANE` and lands in the headless group although it is a real agent. `claude -p` runs are the true headless ones
+  - done 22 Dec 2026, cause confirmed by failing tests. One scrolled list (`layout.visible_list`) and one cursor order (`Ctx.order`), full screen and popup; Enter and a tap open the drill-in
+- [x] Background sessions are not headless. A `claude --bg` session (hosted by the `cc-daemon` as `--bg-pty-host ... --fork-session`) has no `$TMUX_PANE` and lands in the headless group although it is a real agent. `claude -p` runs are the true headless ones
   - tell them apart in the hook: the daemon-hosted process (parent command has `--bg-pty-host`, or whatever `claude agents` uses; not checked) versus `claude -p` (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`, already handled in `hook_claude._interactive`, `:75`). Show them in the normal list with a background glyph
   - jump: no pane, so Enter should run `claude attach <id|name>` in a new tmux window or popup; `claude agents`, `logs`, `stop` and `rm` also exist, so the dashboard could offer stop
   - attaching inside tmux should move the session into that pane's tab: map by tty (the record has `pid`, the pane has `pane_tty`). Needs a probe; unknown whether the hook env then carries `$TMUX_PANE`
   - the tab goes dead: sending a session to the background (`--bg`, fork) leaves the pane running a plain `claude` that only views the daemon's pty (`--session-id <new id> --fork-session --resume <old id>`). Hook events then come from the new id with no `$TMUX_PANE`, so the tab's record (old id, its pane) froze at `idle` while the pane showed a running turn. Inferred from the process tree and timings, not proven
   - fix: when a record is headless and its command line has `--resume <old id>` (or its pty socket is held open by a client on a pane's tty), adopt that old record's pane and drop the old record. Also make the tick drop a record whose pane's foreground process is no longer the process that owns it
-- [ ] `bg-spare` processes show as a headless agent. `claude bg-spare --bg-spare .../spare/<id>.claim.sock` is a pre-warmed spare (inferred from the name and socket path) that never gets a prompt and sits `idle` (seen 17 Dec 2026). Hide a record with no prompt, no transcript and no title whose process command contains `bg-spare`. It comes back on the next hook event if cleared by hand
+  - done 22 Dec 2026, proven with throwaway sessions on 2.1.355. The hook tells them by `$CLAUDE_JOB_DIR`; `$TMUX_PANE` is never there, attached or not. The process tree is no guide: the command line is that of a claimed spare
+  - the frozen tab comes from the left arrow, not from `--bg` or `/bg` (`/bg` ends the old session). The pane's `claude` keeps its pid and stays as a viewer, so a check on the pane's process could not have caught it. Its session file names the job it shows (`parkedJobId`), and that is what lets the new record adopt the pane (`bg_claude.adopt`), with the old one's face
+  - Enter opens `claude attach` in a new window. A pane that runs it is found by its tty at the next tick. The tick also drops a record whose process has left its pane
+- [ ] Background sessions, what is left
+  - stop and remove from the dashboard (`claude stop`, `claude rm`)
+  - not checked: a viewer that opens another session from agent view. The tab is expected to stay on the first one
+  - not checked: `claude --bg` without a prompt, and versions before 2.1.355. Without `parkedJobId` nothing is adopted and the old tab stays frozen
+  - `claude attach <name>` is not matched to its pane, only `claude attach <id>`
+- [x] `bg-spare` processes show as a headless agent. `claude bg-spare --bg-spare .../spare/<id>.claim.sock` is a pre-warmed spare (inferred from the name and socket path) that never gets a prompt and sits `idle` (seen 17 Dec 2026). Hide a record with no prompt, no transcript and no title whose process command contains `bg-spare`. It comes back on the next hook event if cleared by hand
+  - done 22 Dec 2026, but not by the command line: real background sessions run in a claimed `bg-spare` too, and a blank one can be started without it (both seen live). What shows is the blank session agent view keeps ready: one `SessionStart` (`startup`) while its job folder has no `state.json` yet. That event makes no record, its first prompt does
+- [x] The full-screen `swd` tab is called `python`
+  - done 22 Dec 2026: `tabname.py` wraps the window's `automatic-rename-format` while it runs, only where `automatic-rename` is on. Checked with tmux's own format, onebar's and a per-window one, after a quit, ctrl-c and `kill -9`
 
 ## Features
 

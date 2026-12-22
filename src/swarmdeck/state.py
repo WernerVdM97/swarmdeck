@@ -29,6 +29,10 @@ BG_SLACK = 2.0
 # The same tool call (tool and input) this many times in a row is a loop
 LOOP_AT = 3
 
+# Where a record is shown. A background session (`bg`, its harness's id for it) has these only
+# while a pane shows it: `view_pid` is the process that does
+PANE_KEYS = ("pane", "window", "tmux_socket", "tmux_pid", "view_pid")
+
 _ANY = None
 _ACTIVE = frozenset(["spawned", "running", "waiting", "quiet"])
 AT_REST = frozenset(["done", "idle"])
@@ -119,7 +123,7 @@ def _live(records):
 
 
 def _headless(rec):
-  return bool(rec.get("headless")) or not rec.get("pane")
+  return bool(rec.get("headless")) or not (rec.get("pane") or rec.get("bg"))
 
 
 def apply_event(rec, ev):
@@ -182,6 +186,12 @@ def apply_event(rec, ev):
   for k, v in ev.items():
     if k not in _RESERVED and v is not None:
       r[k] = v
+  if ev.get("pane"):  # back in a pane of its own
+    for k in ("bg", "job_dir", "view_pid"):
+      r.pop(k, None)
+  elif ev.get("bg") and rec is not None and not rec.get("bg"):  # and out of it
+    for k in PANE_KEYS:
+      r.pop(k, None)
   r["ts"] = ts
   if cur != to:
     r["state_since"] = ts
@@ -422,7 +432,7 @@ def reap_reason(rec, pid_alive=None, pane_alive=None, session_ended=False):
   """Why rec should be removed, or None. None for a fact means unknown."""
   if session_ended:
     return "session_end"
-  if pane_alive is False and not _headless(rec):
+  if pane_alive is False and not _headless(rec) and not rec.get("bg"):
     return "pane_gone"
   if pid_alive is False:
     return "dead_pid"
@@ -439,8 +449,8 @@ def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
   """{id: reason} for records to remove.
 
   alive_pids / live_panes None means unknown: never reap on that fact. old_server: ids
-  whose pane belonged to an earlier tmux server on this socket, so it is gone whatever
-  pane ids are live now. Tombstones are not reaped here, see purge_gone.
+  whose pane is not theirs any more though its id is live: it belonged to an earlier tmux
+  server on this socket, or their process has left it. Tombstones are not reaped here, see purge_gone.
   """
   records = _live(records)
   alive = None if alive_pids is None else {

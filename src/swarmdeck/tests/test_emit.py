@@ -538,7 +538,7 @@ class EmitInvalidTest(EmitBase):
   def test_json_wrong_field_types(self):
     for field, bad in (("pane", 5), ("window", ["@1"]), ("parent", 1), ("cwd", {"a": 1}),
                        ("label", 1.5), ("source", True), ("tool", 3), ("kind", []),
-                       ("tool_id", 7), ("headless", "yes"), ("headless", 1)):
+                       ("tool_id", 7), ("bg", True), ("headless", "yes"), ("headless", 1)):
       self.assert_usage(["-"], stdin=json.dumps({"id": "a", "event": "prompt", field: bad}))
 
   def test_json_null_and_right_types_accepted(self):

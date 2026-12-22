@@ -191,6 +191,21 @@ def live_panes():
     return None
 
 
+def pane_table():
+  """{pane id: (tty without /dev/, pane pid, window id, "1" when tabname wrapped the window's
+  name, pid of the dashboard named there or "")}, or None when tmux cannot be asked."""
+  p = _tmux(["list-panes", "-a", "-F",
+             RS + US.join(["#{pane_id}", "#{pane_tty}", "#{pane_pid}", "#{window_id}",
+                           "#{?@swd_rename,1,}", "#{@swd_dash_pid}"])])
+  if p is None or p.returncode != 0:
+    return None
+  out = {}
+  for f in _records(p.stdout):
+    if len(f) == 6 and f[2].isdigit():
+      out[f[0]] = (f[1][5:] if f[1].startswith("/dev/") else f[1], int(f[2]), f[3], f[4], f[5])
+  return out or None
+
+
 def _set(scope, target, name, value):
   return ["set-option", scope, "-t", target, "--", name, _arg(value)]
 
@@ -227,8 +242,8 @@ def _family(top_id, kids):
 
 
 def _usable(records, panes):
-  """Records worth showing: a top-level agent needs a pane tmux still has (headless runs
-  need none), and only the newest top-level record per pane counts."""
+  """Records worth showing: a top-level agent needs a pane tmux still has (headless runs and
+  background sessions need none), and only the newest top-level record per pane counts."""
   out, newest = [], {}
   for r in records:
     if r.get("parent") or state._headless(r):
@@ -237,6 +252,8 @@ def _usable(records, panes):
       cur = newest.get(r["pane"])
       if cur is None or r["ts"] >= cur["ts"]:
         newest[r["pane"]] = r
+    elif r.get("bg"):
+      out.append(r)
   return out + list(newest.values())
 
 

@@ -10,6 +10,8 @@ swarmdeck publishes pre-rendered strings as tmux options and tmux formats only p
 | `@onebar_tab_icon`, `@onebar_tab_icon_plain`, `@onebar_tab_note` | window, on windows with agents, only while tmux-onebar is loaded (`@onebar_version` set) | the tab's icon tokens and dim text for tmux-onebar, see below |
 | `@swd_pill_nf`, `@swd_pill_plain` | global | the tile counting agents per state; empty when nothing runs |
 | `@swd_tile_state`, `@swd_tile_text` | global | the roll-up state (the most urgent state, a headless run counts) and the per-state counts for the tmux-onebar tile; both empty when nothing runs |
+| `@swd_rename`, `@swd_rename_own` | window, while the full-screen dashboard runs in it | the window's own `automatic-rename-format`, see [the dashboard's tab](#the-dashboards-tab) |
+| `@swd_dash`, `@swd_dash_pid` | pane, while the full-screen dashboard runs in it | the command tmux sees there, and the dashboard's pid |
 | `@swd_id`, `@swd_state`, `@swd_since`, `@swd_progress`, `@swd_label`, `@swd_estimate`, `@swd_cwd` | pane | the agent in that pane |
 
 Clients narrower than 63 columns should get the plain glyph tier and Greek faces: pick a variant with `#{?#{e|<:#{client_width},63},#{E:@swd_pill_plain},#{E:@swd_pill_nf}}`.
@@ -33,6 +35,12 @@ When `@onebar_version` is set, swd also publishes tab content per window and one
 swd never sets `@onebar_tab_text`, so a tool that names tabs keeps the title. The three options are unset on a window with no agents, and on every window when onebar is not loaded. `@swd_win_*` and `@swd_pill_*` are published either way, for hand-written configs. Hues use the shared names (waiting `warn`, error `error`, done `ok`, quiet `muted`, delegating `info`, running `blue`, spawned `purple`, idle `fg_faint`, loop `rose`, drift `orange`).
 
 `@swd_state` is not the roll-up: it is the per-pane option above, so the tile reads `@swd_tile_state`.
+
+## The dashboard's tab
+
+tmux names a window after the command in it, so `swd` in a pane would read `python`. While it runs full screen swd wraps the window's `automatic-rename-format`: the tab reads `swd` where the format would have given that pane's command, and whatever the format gives otherwise. That holds for tmux's own format, onebar's and one set by a tab-naming tool. A window you named yourself (`automatic-rename` off) is left alone, and so is the popup.
+
+Quitting puts the format back. After a `kill -9` the tab is right again at once, because the pane no longer runs python, and the next `swd tick` removes the options.
 
 ## Wiring
 

@@ -31,6 +31,7 @@ GLYPHS = {
   "swd": ("\U000F0BC9", ""),
   "estimator": ("\U000F09D1", ""),
   "headless": ("\U000F018D", ""),
+  "background": ("\U000F0247", "bg"),
   "question": ("\U000F1738", "!"),
   "error": ("\U000F0159", "\u2717"),
   "faces": ("\U000F0BC9", ""),

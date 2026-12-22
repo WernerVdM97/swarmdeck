@@ -184,6 +184,15 @@ class ReduceTest(unittest.TestCase):
     self.assertEqual(self.step(S("a", False), ("toggle", "bell"))[1], ("toggle", "bell"))
 
 
+  def test_an_agent_without_a_pane_opens_where_another_jumps(self):
+    step = lambda st, ev, mode="popup": app.reduce(st, self.IDS, ev, mode, still={"c"})
+    self.assertEqual(step(S("c", False), ("key", "enter")), (S("c", True), None))
+    self.assertEqual(step(S("c", True), ("key", "enter")), (S("c", True), None))
+    self.assertEqual(step(S("a", False), ("pick", "c")), (S("c", True), None))
+    self.assertEqual(step(S("a", False), ("pick", "c"), "cli"), (S("c", False), None))
+    self.assertEqual(step(S("a", False), ("key", "enter")), (S("a", False), ("jump", "a")))
+
+
 # ---------- hit testing ----------
 
 def rendered(ctx, mode, w, h):
@@ -313,6 +322,114 @@ class FrameTest(unittest.TestCase):
     ctx = ctx_of([], selected=None)
     frame = app.frame_of(ctx, "popup", 62, 28)
     self.assertEqual(frame.rows, {})
+
+
+class HeadlessRowsTest(Env):
+  """Headless agents sit after the others in one cursor order."""
+
+  def setUp(self):
+    super().setUp()
+    self.save([rec("t%d" % i, "running", age=5 + i, label="tab agent %d" % i) for i in range(4)]
+              + [rec("h%d" % i, "running", age=50 + i, label="headless run %d" % i, headless=True, pane=None,
+                     source="claude", model="opus") for i in range(8)])
+
+  def dash(self, mode, w, h):
+    d = app.Dash(mode, tier="plain")
+    d.refresh(force=True)
+    d.view(w, h)
+    return d
+
+  def test_the_cursor_reaches_every_one_and_the_list_follows(self):
+    for mode, w, h in (("popup", 56, 20), ("cli", 132, 26), ("cli", 70, 24)):
+      d = self.dash(mode, w, h)
+      self.assertEqual(len(d.ids), 12)
+      self.assertEqual([i[0] for i in d.ids], ["t"] * 4 + ["h"] * 8)
+      for i, agent in enumerate(d.ids):
+        rows = d.view(w, h).grid.rows()
+        self.assertEqual(d.state.selected, agent)
+        title = d.view(w, h).ctx.agent(agent).title
+        marked = [r for r in rows if MARK in r and title in r]
+        self.assertTrue(marked, (mode, agent, rows))
+        d.apply(("key", "down"), w)
+      self.assertEqual(d.state.selected, d.ids[-1])
+      d.apply(("key", "home"), w)
+      self.assertEqual(d.state.selected, d.ids[0])
+
+  def test_every_visible_row_answers_a_click(self):
+    for mode, w, h in (("popup", 56, 20), ("cli", 132, 26)):
+      d = self.dash(mode, w, h)
+      for sel in d.ids:
+        d.state = S(sel, False)
+        view = d.view(w, h)
+        frame = app.frame_of(view.ctx, mode, w, h)
+        rows, hit = view.grid.rows(), set()
+        for y, row in enumerate(rows):
+          a = next((a for a in view.ctx.order if a.title in row[:layout.LIST_W]), None)
+          if a:
+            hit.add(a.id)
+            self.assertEqual(app.click_event(frame, 20, y), ("open", a.id))
+            self.assertEqual(app.click_event(frame, 1, y), ("open" if a.id[0] == "h" else "pick", a.id))
+        self.assertIn(sel, hit)
+
+  def test_enter_and_click_open_the_drill_in(self):
+    for ev in (("key", "enter"), ("open", "h3"), ("pick", "h3")):
+      d = self.dash("popup", 56, 20)
+      d.state = S("h3", False)
+      self.assertIsNone(d.apply(ev, 56))
+      self.assertEqual(d.state, S("h3", True))
+      view = d.view(56, 20)
+      text = "\n".join(view.grid.rows())
+      self.assertIn("headless run 3", text)
+      self.assertIn("opus", text)
+      frame = app.frame_of(view.ctx, "popup", 56, 20)
+      self.assertEqual(app.click_event(frame, 1, min(frame.back)), ("back",))
+
+  def test_the_wide_layout_shows_its_detail(self):
+    d = self.dash("cli", 132, 26)
+    d.state = S("h3", False)
+    self.assertIn("opus", "\n".join(r[layout.LIST_W:] for r in d.view(132, 26).grid.rows()))
+
+  def test_a_long_family_does_not_hide_its_own_head(self):
+    subs = [rec("s%02d" % i, "running", parent="t3", label="sub %d" % i) for i in range(30)]
+    self.save(subs)
+    d = self.dash("popup", 56, 20)
+    for sel in ("t3", "h0", "h7"):
+      d.state = S(sel, False)
+      self.assertTrue(any(MARK in r for r in d.view(56, 20).grid.rows()), sel)
+
+
+class BackgroundJumpTest(unittest.TestCase):
+  REC = {"id": "x", "source": "claude", "bg": "54d47e0c"}
+
+  def test_without_a_pane_it_is_attached_in_a_new_window(self):
+    with mock.patch("swarmdeck.bg_claude.attach", return_value=True) as attach:
+      self.assertTrue(app.jump(self.REC, popup=True))
+    attach.assert_called_once()
+    self.assertEqual(attach.call_args[1]["popup"], True)
+
+  def test_with_a_pane_it_is_a_plain_jump(self):
+    ok = mock.Mock(return_value=mock.Mock(returncode=0))
+    with mock.patch("swarmdeck.bg_claude.attach") as attach, \
+        mock.patch.dict(os.environ, {"TMUX": "/tmp/s,1,0"}):
+      self.assertTrue(app.jump(dict(self.REC, pane="%1"), run=ok))
+      attach.assert_not_called()
+
+  def test_a_pane_that_has_just_closed_attaches_again(self):
+    gone = mock.Mock(return_value=mock.Mock(returncode=1))
+    with mock.patch("swarmdeck.bg_claude.attach", return_value=True) as attach, \
+        mock.patch.dict(os.environ, {"TMUX": "/tmp/s,1,0"}):
+      self.assertTrue(app.jump(dict(self.REC, pane="%1"), run=gone))
+      attach.assert_called_once()
+      self.assertFalse(app.jump({"id": "y", "pane": "%1"}, run=gone))
+      attach.assert_called_once()
+
+  def test_a_client_that_cannot_switch_is_no_reason_for_a_second_window(self):
+    replies = [mock.Mock(returncode=0), mock.Mock(returncode=1)]
+    with mock.patch("swarmdeck.bg_claude.attach") as attach, \
+        mock.patch.dict(os.environ, {"TMUX": "/tmp/s,1,0"}):
+      self.assertFalse(app.jump(dict(self.REC, pane="%1"), run=mock.Mock(side_effect=replies)))
+      self.assertFalse(app.jump(dict(self.REC, pane="%1"), run=mock.Mock(side_effect=OSError)))
+      attach.assert_not_called()
 
 
 def frame_x(mode, w):

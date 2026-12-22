@@ -1,0 +1,29 @@
+{
+ "label": "SessionStart.fork",
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": "cli",
+  "CLAUDE_CODE_CHILD_SESSION": "1",
+  "CLAUDE_PID": "75099",
+  "CLAUDE_PROJECT_DIR": "/home/user/projects/demo",
+  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS": "0",
+  "CLAUDE_CODE_HOST_SHORT_TEMP_DIRS": "1",
+  "CLAUDE_CODE_CHILD_NOTES_DIR": "/tmp/claude-1000/-home-user-projects-demo/219bdf8a-87db-4158-820a-ae3acafe6c70/started",
+  "CLAUDE_CODE_SESSION_ATTENDED": "0",
+  "CLAUDE_JOB_DIR": "/home/user/.claude/jobs/219bdf8a",
+  "CLAUDE_CONFIG_DIR": "/home/user/.claude",
+  "CLAUDE_ENV_FILE": "/home/user/.claude/session-env/219bdf8a-87db-4158-820a-ae3acafe6c70/sessionstart-hook-0.sh",
+  "CLAUDE_CODE_SESSION_ID": "219bdf8a-87db-4158-820a-ae3acafe6c70",
+  "CLAUDECODE": "1"
+ },
+ "payload": {
+  "session_id": "219bdf8a-87db-4158-820a-ae3acafe6c70",
+  "transcript_path": "/home/user/.claude/projects/-home-user-projects-demo/219bdf8a-87db-4158-820a-ae3acafe6c70.jsonl",
+  "cwd": "/home/user/projects/demo",
+  "hook_event_name": "SessionStart",
+  "source": "fork",
+  "seconds_since_last_response": 3,
+  "context_tokens": 13,
+  "prompt_cache_likely_expired": false,
+  "estimated_cache_write_usd": 0.0001
+ }
+}

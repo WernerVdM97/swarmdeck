@@ -29,7 +29,7 @@ modules provide come through `Ctx.facts`, each optional:
 
 Record fields read: id, state, state_since, ts, window, pane, cwd, repo, nogit, label,
 title, short_title, branch, worktree, progress, estimate, loop, loop_est, drift,
-why/kind (strip), parent, headless, source, agent_type (sub-agents); for the detail: tool,
+why/kind (strip), parent, headless, bg, source, agent_type (sub-agents); for the detail: tool,
 tool_since (activity), next (the agent's next action), todos [{"label", "status"}] (the
 agent's own task list: pending, in_progress, completed) else milestones [{"label",
 "status"}] (the estimator's: done, skipped, pending, followup; an old {"label", "done"}
@@ -71,7 +71,9 @@ MAX_FOLLOWUPS = 3
 COUNT_STATES = ("waiting", "error", "done", "quiet", state.DELEGATING, "running", "idle")
 DASH = "-"           # the stand-in for an unknown value
 
-Listing = namedtuple("Listing", "lines starts sel_end")
+# starts: where to scroll to for each agent (a heading above it included); spans: its own rows,
+# [(Agent, first, end)]; sel_start and sel_end: the selected one's
+Listing = namedtuple("Listing", "lines starts sel_end sel_start spans")
 
 
 def _num(v):
@@ -295,12 +297,14 @@ class Ctx(object):
       subs.sort(key=lambda s: state.urgency_rank(s["state"]))
       a = Agent(r, subs, self.facts)
       (self.headless if state._headless(r) else self.agents).append(a)
-    self.agents.sort(key=lambda a: (state.urgency_rank(a.st), _window_key(a.rec.get("window")), a.id))
+    for group in (self.agents, self.headless):
+      group.sort(key=lambda a: (state.urgency_rank(a.st), _window_key(a.rec.get("window")), a.id))
+    self.order = self.agents + self.headless  # as listed, and as the cursor moves
     self.orphans = [r for r in live if r.get("parent") and r["parent"] not in ids]
 
   def agent(self, agent_id):
-    """The top-level agent with that id, or None (headless runs have no detail)."""
-    return next((a for a in self.agents if a.id == agent_id), None) if agent_id else None
+    """The top-level agent with that id, headless ones included, or None."""
+    return next((a for a in self.order if a.id == agent_id), None) if agent_id else None
 
   @property
   def nf(self):
@@ -473,7 +477,13 @@ def _portrait(ctx, a):
 
 
 def _git_line(ctx, a):
+  """Repo and branch, after what marks an agent that has no tab of its own: the background
+  glyph, or a headless run's source."""
   l = L()
+  if a.rec.get("bg"):
+    l.add(_gi(ctx, "background"), "fg_mute")
+  elif state._headless(a.rec) and _str(a.rec.get("source")):
+    l.add(a.rec["source"] + " ", "fg_faint")
   if a.repo:
     l.add(a.repo + " ", "fg_mute")
   where = a.wt or a.br
@@ -594,36 +604,46 @@ def _kids(ctx, a, w):
   return out
 
 
-def agent_list(ctx, w):
-  """The list in urgency order (R2 rows, sub-agents as a tree) with where each agent's
-  rows start, and where the selected one's end, for scrolling."""
-  out, starts, sel_end = [], [], 0
-  for a in ctx.agents:
-    starts.append(len(out))
+def _listing(ctx, agents, w, heading=()):
+  """Rows for `agents` (R2 rows, sub-agents as a tree); the heading scrolls with the first."""
+  out, starts, spans, sel = list(heading), [], [], (0, 0)
+  for a in agents:
+    lo = len(out)
+    starts.append(lo if spans else 0)
     out.extend(_item(ctx, a, w, a.id == ctx.selected))
     out.extend(_kids(ctx, a, w))
+    spans.append((a, lo, len(out)))
     if a.id == ctx.selected:
-      sel_end = len(out)
-  return Listing(out, starts, sel_end)
+      sel = (starts[-1], len(out))
+  return Listing(out, starts, sel[1], sel[0], spans)
 
 
-def headless_lines(ctx, w):
-  """The headless group: a header row, then one row per run with its timer at the right."""
+def agent_list(ctx, w):
+  """The agents with a tab or in the background, in urgency order."""
+  return _listing(ctx, ctx.agents, w)
+
+
+def headless_list(ctx, w):
+  """The headless group under its heading; empty when there is none."""
   if not ctx.headless:
-    return []
-  _, tw = _slots(ctx)
+    return _listing(ctx, (), w)
   head = L().add(" " + _gi(ctx, "chevron"), "fg_faint").add("headless", "fg_dim", None, "b")
-  out = [head]
-  for h in ctx.headless:
-    st = h.st
-    src = _str(h.rec.get("source"))
-    it = L().add(_sglyph(ctx, st) + " ", _scol(st))
-    if src:
-      it.add(src + " ", "fg_mute")
-    it.add(_str(h.rec.get("label")) or h.id, "fg_dim")
-    tm = L().add(_gi(ctx, "timer"), "fg_faint").add(fmt_age(ctx.age(h.since)), "fg_mute")
-    out.append(L().sp(3).cat(it).to(w - tw).cat(_pad_left(tm, tw)))
-  return out
+  return _listing(ctx, ctx.headless, w, [head])
+
+
+def visible_list(ctx, w, avail):
+  """(Listing of both groups, the row it is scrolled to). It scrolls by whole items, so that the
+  selected agent is in view, from its first row when it does not fit."""
+  r, h = agent_list(ctx, w), headless_list(ctx, w)
+  if h.lines:
+    gap = [L()] if r.lines else []
+    n = len(r.lines) + len(gap)
+    sel = (h.sel_end + n, h.sel_start + n) if h.sel_end else (r.sel_end, r.sel_start)
+    r = Listing(r.lines + gap + h.lines, r.starts + [s + n for s in h.starts], sel[0], sel[1],
+                r.spans + [(a, lo + n, hi + n) for a, lo, hi in h.spans])
+  if len(r.lines) <= avail:
+    return r, 0
+  return r, min(next((s for s in r.starts if s >= r.sel_end - avail), r.sel_start), r.sel_start)
 
 
 # ---------- detail (D3 drill-in) ----------
@@ -1150,21 +1170,10 @@ def footer(ctx, w, mode="popup"):
 # ---------- popup ----------
 
 def _list_rows(ctx, w, avail):
-  """The list and its headless group in at most `avail` rows, scrolled by whole items so
-  the selected agent stays in view."""
-  r = agent_list(ctx, w)
-  body = r.lines
-  extra = headless_lines(ctx, w)
-  if not body and not extra:
-    return [L().add(" no agents", "fg_faint", None, "i")][:max(0, avail)]
-  if extra and body:
-    extra = [L()] + extra
-  if len(body) + len(extra) <= avail:
-    body = body + extra
-  elif len(body) > avail:
-    cut = next((s for s in r.starts if s >= r.sel_end - avail), 0)
-    body = body[cut:]
-  return body[:max(0, avail)]
+  """The list in at most `avail` rows."""
+  r, cut = visible_list(ctx, w, avail)
+  lines = r.lines[cut:] or [L().add(" no agents", "fg_faint", None, "i")]
+  return lines[:max(0, avail)]
 
 
 def _fill(rows, n):

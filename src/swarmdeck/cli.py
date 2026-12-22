@@ -8,7 +8,7 @@ import re
 import sys
 import time
 
-from . import __version__, emit, hook_claude, state, store
+from . import __version__, bg_claude, emit, hook_claude, state, store
 
 USAGE = ("usage: swd {dash [--popup] | emit [-] [--id ID --event EV ...] | ls [--json]"
          " | clear (ID | --all) | tick | seen --pane PANE | alert --test [waiting|done|error]"
@@ -143,8 +143,7 @@ def _tree(records):
     return out
 
   roots = [r for r in records if r.get("parent") not in ids]
-  # Headless: flagged, or no pane to live in
-  head = [r for r in roots if r.get("headless") or not r.get("pane")]
+  head = [r for r in roots if state._headless(r)]
   return ([node(r, set()) for r in roots if r not in head], [node(r, set()) for r in head])
 
 
@@ -157,6 +156,8 @@ def _walk(nodes, depth=0):
 
 def _line(depth, rec, st, now, idw):
   where = rec.get("label") if rec.get("headless") else None
+  if not where and rec.get("bg") and not rec.get("pane"):
+    where = "bg:%s" % rec["bg"]
   if not where:
     where = "%s/%s" % (rec.get("window") or "-", rec.get("pane") or "-")
   age = fmt_age(now - rec.get("state_since", rec.get("ts", now)))
@@ -266,6 +267,7 @@ def _tick_work():
     panes = tmuxio.live_panes()
   snap = {r["id"]: r for r in records}
   old = set()
+  table = procs = None
   if panes is not None:
     # panes are this server's: another server's agents are neither judged by them nor reaped
     from . import tmuxio
@@ -274,9 +276,17 @@ def _tick_work():
     if here:
       # same socket, earlier server: its pane ids are being reused by this one
       old = {r["id"] for r in records if state.coerce_pid(r.get("tmux_pid")) not in (None, here)}
+    table = tmuxio.pane_table()
+    if table and any(r.get("source") == "claude" for r in records):
+      procs = bg_claude.processes()
+      old |= bg_claude.left(records, table, procs)
   for i in state.plan_reap(records, alive_pids=alive, live_panes=panes, old_server=old):
     # unchanged since the scan: a newer event means the agent is alive
     store.update(i, lambda cur, seen=snap[i]: None if cur == seen else cur)
+  if table:
+    from . import tabname
+    bg_claude.settle(records, table, procs, now)
+    tabname.sweep(table)
   for i in state.purge_gone(store.load_all(), now):
     store.update(i, lambda cur: None if cur and state.purge_gone([cur], now) else cur)
   store.sweep_tmp()

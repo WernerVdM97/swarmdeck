@@ -9,7 +9,9 @@ and opens one agent's detail as a drill-in; the wide CLI shows the detail beside
 Keys:
   up down j k        move the selection          home end g G   first, last
   pgup pgdn          five rows                   wheel          move the selection
-  enter              jump to the agent's pane (the popup then exits; the CLI keeps running)
+  enter              jump to the agent's pane (the popup then exits; the CLI keeps running); a
+                     background session without one opens in a new window, a headless run
+                     opens its drill-in
   space              compact: open or close the drill-in
   right l / left h   compact: open / close the drill-in (esc closes it too)
   e  b               toggle the estimator / the bell and banner (written to swd.conf)
@@ -31,13 +33,14 @@ spinner rate while an agent runs; the plain tier is a still frame that refreshes
 timers each second while one shows seconds, else every 5 s.
 """
 import collections
+import contextlib
 import os
 import re
 import subprocess
 import sys
 import time
 
-from swarmdeck import config, gitinfo, ledger, state, statusfeed, store, tmuxio
+from swarmdeck import config, gitinfo, ledger, state, statusfeed, store, tabname, tmuxio
 from swarmdeck.ui import glyphs, layout
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
@@ -76,14 +79,19 @@ def _move(st, ids, to):
   return st._replace(selected=ids[max(0, min(len(ids) - 1, to))])
 
 
-def reduce(st, ids, ev, mode):
-  """(new State, action) for an event. mode is the layout: "popup" for the compact one
+def reduce(st, ids, ev, mode, still=()):
+  """(new State, action) for an event. still: the ids with no pane to jump to (headless runs),
+  where a jump opens the drill-in instead. mode is the layout: "popup" for the compact one
   (the popup, a narrow terminal), "cli" for the wide one. Events: ("key", name), ("wheel",
   dy), ("eof",), ("resize",) and the mouse's ("pick", id) (jump), ("open", id), ("back",),
   ("toggle", key). Actions: None, ("jump", id), ("quit",), ("toggle", key), ("redraw",)."""
   kind = ev[0]
   popup = mode == "popup"
   at = ids.index(st.selected) if st.selected in ids else -1
+  if ev == ("key", "enter") and st.selected in ids and st.selected in still:
+    ev, kind = ("open", st.selected), "open"
+  elif kind == "pick" and ev[1] in still:
+    ev, kind = ("open", ev[1]), "open"
   if kind == "eof":
     return st, ("quit",)
   if kind == "wheel":
@@ -134,24 +142,19 @@ def reduce(st, ids, ev, mode):
 
 # ---------- hit testing ----------
 
+def _still(ctx):
+  return {a.id for a in ctx.headless}
+
+
 def _list_hits(ctx, w, avail, y0, x_max):
-  """{screen row: (agent id, x_max, jump_x)} for the list as layout._list_rows scrolls it."""
-  if avail <= 0 or not ctx.agents:
+  """{screen row: (agent id, x_max, jump_x)} for the list as it is scrolled. A headless run has
+  nothing to jump to, so its face opens it like the rest of its rows."""
+  if avail <= 0:
     return {}
-  r = layout.agent_list(ctx, w)
-  extra = len(layout.headless_lines(ctx, w))
-  extra = extra + 1 if extra and r.lines else extra
-  cut = 0
-  if len(r.lines) + extra > avail and len(r.lines) > avail:
-    cut = next((s for s in r.starts if s >= r.sel_end - avail), 0)
-  bounds = r.starts + [len(r.lines)]
-  out = {}
-  for a, lo, hi in zip(ctx.agents, bounds, bounds[1:]):
-    for row in range(lo, hi):
-      y = row - cut
-      if 0 <= y < avail:
-        out[y0 + y] = (a.id, x_max, layout.JUMP_X)
-  return out
+  r, cut = layout.visible_list(ctx, w, avail)
+  still = _still(ctx)
+  return {y0 + row - cut: (a.id, x_max, 0 if a.id in still else layout.JUMP_X)
+          for a, lo, hi in r.spans for row in range(lo, hi) if 0 <= row - cut < avail}
 
 
 def frame_of(ctx, mode, w, h):
@@ -168,7 +171,7 @@ def frame_of(ctx, mode, w, h):
   if popup:
     sel = ctx.agent(ctx.selected) if ctx.open else None
     if sel is not None:
-      back = {top: (sel.id, layout.head_jump_x()), top + 1: (sel.id, 0)}
+      back = {top: (sel.id, 0 if sel.id in _still(ctx) else layout.head_jump_x()), top + 1: (sel.id, 0)}
     else:
       rows.update(_list_hits(ctx, w, avail, top, w))
   else:
@@ -200,7 +203,7 @@ def frame_period(ctx):
     if any(r["state"] == "running" for r in ctx.records):
       p = min(p, glyphs.SPINNER_MS[glyphs.NERD] / 1000.0)
     return p
-  young = any(ctx.age(a.since) < 60 for a in ctx.agents + ctx.headless)
+  young = any(ctx.age(a.since) < 60 for a in ctx.order)
   return 1.0 if young else 5.0
 
 
@@ -235,16 +238,19 @@ def _run(argv, run):
   return p.returncode == 0
 
 
-def jump(rec, run=subprocess.run):
-  """Select the record's window and pane, then move the client there. True when both
-  worked; False leaves the popup open."""
+def jump(rec, run=subprocess.run, popup=False):
+  """Select the record's window and pane, then move the client there; a background session no
+  pane shows opens in a new window. True when it worked; False leaves the popup open."""
   cmds = jump_cmds(rec)
-  if cmds is None:
-    return False
   try:
-    return all(_run(argv, run) for argv in cmds)
+    if cmds is not None and _run(cmds[0], run):
+      return _run(cmds[1], run)
   except (OSError, subprocess.SubprocessError):
     return False
+  if not rec.get("bg"):
+    return False
+  from swarmdeck import bg_claude
+  return bg_claude.attach(rec, popup=popup)
 
 
 def client_width():
@@ -286,6 +292,7 @@ class Dash(object):
     self.records = []
     self.facts = {}
     self.ids = []
+    self.still = set()
     self._sig = None
     self._loaded = None
 
@@ -350,7 +357,8 @@ class Dash(object):
     live = [state.derive_quiet(r, now) for r in self.records]
     t_ms = int(now * 1000) if self.tier == glyphs.NERD else None
     ctx = layout.Ctx(live, facts=self.facts, tier=self.tier, now=now, t_ms=t_ms)
-    ids = [a.id for a in ctx.agents]
+    ids = [a.id for a in ctx.order]
+    self.still = _still(ctx)
     self.state = normalize(self.state, ids, self.ids)
     self.ids = ids
     ctx.selected, ctx.open = self.state.selected, self.state.open
@@ -369,7 +377,7 @@ class Dash(object):
 
   def apply(self, ev, w=None):
     mode = self.mode if w is None else self.layout_mode(w)
-    self.state, action = reduce(self.state, self.ids, ev, mode)
+    self.state, action = reduce(self.state, self.ids, ev, mode, self.still)
     if mode == "cli" and self.state.open:
       self.state = self.state._replace(open=False)  # the wide CLI has no drill-in
     return action
@@ -383,7 +391,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
     client_width_ = client_width()
   dash = Dash(mode, tier, client_width_)
   dash.refresh()
-  with Terminal(fd_in, fd_out) as term:
+  with tabname.named() if mode == "cli" else contextlib.nullcontext(), Terminal(fd_in, fd_out) as term:
     cols, rows = term.size()
     dash.set_width(cols)
     prev = None
@@ -427,7 +435,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
         elif action[0] == "toggle":
           dash.toggle(action[1])
         elif action[0] == "jump":
-          if jump(dash.rec(action[1]) or {}) and mode == "popup":
+          if jump(dash.rec(action[1]) or {}, popup=mode == "popup") and mode == "popup":
             return 0
       if time.monotonic() >= polled + POLL_S:
         polled = time.monotonic()

@@ -29,7 +29,7 @@ import signal
 import sys
 import time
 
-from . import emit, home, state, store
+from . import bg_claude, emit, home, state, store
 
 QUESTION_TOOL = "AskUserQuestion"
 AGENT_TOOLS = frozenset(["Agent", "Task"])
@@ -87,9 +87,12 @@ def _interactive(env):
 
 def _common(p, env, ts):
   """Fields every emit carries. The pid is Claude's own ($CLAUDE_PID), never the
-  hook shell's; no pane means a headless run."""
+  hook shell's; no pane means a headless run, or a background session (`bg`)."""
   ev = {"ts": ts, "source": "claude"}
-  if _str(env.get("TMUX_PANE")) and _interactive(env):
+  job = bg_claude.job(env)
+  if job:
+    ev["bg"], ev["job_dir"] = job
+  elif _str(env.get("TMUX_PANE")) and _interactive(env):
     ev["pane"] = env["TMUX_PANE"]
     emit.stamp_socket(ev, env)
   pid = state.coerce_pid(env.get("CLAUDE_PID"))
@@ -448,6 +451,8 @@ def plan(name, p, env, ts):
     return ops
   cwd = _str(p.get("cwd"))
   if name == "SessionStart":
+    if bg_claude.is_spare(p.get("source"), env):
+      return []  # not an agent yet; its first prompt makes the record
     return [op("spawn", adjust=_extras(_adjust_session_start(p.get("source")), cwd, False, "force"))]
   if name in _SIMPLE:
     if name == "UserPromptSubmit":
@@ -750,25 +755,32 @@ def _run(argv, stdin, environ, ts):
     ops = plan(argv[1], payload, env, ts)
     if argv[1] in _RUN_ENDS and not _str(payload.get("agent_id")) and ops and "ev" in ops[0]:
       ops[0]["flush"] = True
-    try:
-      for op in ops:
-        if "count" in op:
-          _apply_count(op)
-          continue
-        if op.get("end_children"):
-          changed = _end_children(op["id"], ts) or changed
-          continue
-        if op.get("label_from"):
-          desc = _pop_pending(op["label_from"], ts)
-          if desc:
-            op["ev"]["label"] = desc
-        changed = (_apply_meta(op, launch) if "meta" in op else _apply_state(op, alerts, launch)) or changed
-    finally:
-      # the alert first: it is what the user is waiting for; the publish can follow. In a
-      # finally so a later op's exception cannot drop alerts whose markers are already stored
-      emit.deliver_alerts(alerts)
+    bg = sid if bg_claude.job(env) else None
+    with bg_claude.in_its_tmux(bg):
+      try:
+        for op in ops:
+          if "count" in op:
+            _apply_count(op)
+            continue
+          if op.get("end_children"):
+            changed = _end_children(op["id"], ts) or changed
+            continue
+          if op.get("label_from"):
+            desc = _pop_pending(op["label_from"], ts)
+            if desc:
+              op["ev"]["label"] = desc
+          changed = (_apply_meta(op, launch) if "meta" in op else _apply_state(op, alerts, launch)) or changed
+      finally:
+        # the alert first: it is what the user is waiting for; the publish can follow. In a
+        # finally so a later op's exception cannot drop alerts whose markers are already stored
+        emit.deliver_alerts(alerts)
+    if bg:
+      changed = bg_claude.adopt(bg, ts) or changed
+    elif argv[1] == "SessionEnd":
+      changed = bg_claude.release(state.coerce_pid(env.get("CLAUDE_PID"))) or changed
     if changed:
-      emit.safe_publish()
+      with bg_claude.in_its_tmux(bg):
+        emit.safe_publish()
     if sid:
       _note_ledger(argv[1], payload, sid, ops, ts)
       _estimate(argv[1], payload, env, sid, changed)
