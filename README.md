@@ -1,62 +1,147 @@
-# swarmdeck
+<div align="center">
 
-A cyberdeck for your agent swarm.
+<h1>👾<br>swarmdeck</h1>
 
-Your agents do the work; you are the bottleneck. swarmdeck shows which one needs you next, so the rest keep running. Claude Code works out of the box; any other harness plugs in through a small event API.
+**A cyberdeck for your agent swarm.**
 
-## Features
+Your agents do the work; you are the bottleneck.<br>
+swarmdeck shows which one needs you next, so the rest keep running.
 
-- Live dashboard: run `swd`, or open it as a tmux popup.
-- Agent state on tmux tabs, plus a tile counting agents per state.
-- Alerts when an agent waits for you, finishes or fails: bell, desktop banner, or a quiet note when you are already looking.
-- Subagents tracked under their parent.
-- 30-day usage ledger: tokens, cost and limits per day and model. Digests only, no prompts.
-- Optional progress estimator with a hard daily spend cap. Off by default.
-- No daemon, no dependencies: Python 3.9 standard library.
+<img alt="Python 3.9 or later" src="https://img.shields.io/badge/python-3.9%2B-89b4fa?style=flat-square&labelColor=1e1e2e">
+<img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-a6e3a1?style=flat-square&labelColor=1e1e2e">
+<img alt="No daemon" src="https://img.shields.io/badge/daemon-none-a6e3a1?style=flat-square&labelColor=1e1e2e">
+<img alt="Runs on macOS and Linux" src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux-cba6f7?style=flat-square&labelColor=1e1e2e">
+<a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-fab387?style=flat-square&labelColor=1e1e2e"></a>
+
+[Install](#install) · [Use](#use) · [Works with](#works-with) · [Docs](#docs)
+
+<img src="docs/assets/hero.png" alt="The swarmdeck dashboard: five agents and a headless run listed by urgency, the one waiting for an answer on top, its plan and usage on the right, and agent states on the tmux tabs below" width="100%">
+
+<sub>One agent has a question. Press Enter and you are in its pane.</sub>
+
+</div>
+
+## Why
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### ✋ Who needs you
+
+Waiting agents sit on top with their question. Enter jumps straight to the pane.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔔 A tap on the shoulder
+
+Bell, desktop banner, or a quiet note when you are already looking.
+
+</td>
+<td width="33%" valign="top">
+
+### 🗂️ State on your tabs
+
+With tmux-onebar, every tab shows its agent's state and one tile counts the whole swarm.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🐣 The whole brood
+
+Subagents under their parent, plus headless and background sessions.
+
+</td>
+<td valign="top">
+
+### 💸 What it costs
+
+30 days of tokens and spend per model. Counters only, never your prompts.
+
+</td>
+<td valign="top">
+
+### 🔌 Any harness
+
+Claude Code out of the box. Others plug in with one small command.
+
+</td>
+</tr>
+</table>
 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh \
+  | bash -s -- --claude
 ```
 
-Add `-s -- --claude` to wire Claude Code too. Options and the read-first route: [docs/install.md](docs/install.md).
+This also wires up Claude Code; drop `-s -- --claude` to skip that. For the tmux popup, add one line to `tmux.conf`:
 
-Claude Code plugin only (hooks; needs `swd` on your PATH):
-
-```
-/plugin install swarmdeck --marketplace WernerVdM97/swarmdeck
+```tmux
+run-shell ~/.local/share/swarmdeck/current/swarmdeck.tmux
 ```
 
-## Usage
+`swd doctor` checks the lot. The tabs and tile appear with [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar), or [wire them into your own bar](docs/tmux.md#wiring). No Nerd Font? `swd dash --tier plain`.
 
-```sh
-swd            # dashboard
-swd ls         # agents as a list (--json)
-swd stats      # usage over recent days
-swd doctor     # check every integration
-```
+TPM, the plugin on its own, and reading the script first: [docs/install.md](docs/install.md).
 
-Full reference: [docs/cli.md](docs/cli.md).
+## Use
 
-## Integrations
-
-| With | How |
+| | |
 | --- | --- |
-| Claude Code | plugin, or `swd setup claude` ([docs/claude.md](docs/claude.md)) |
-| tmux | [docs/tmux.md](docs/tmux.md); with [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) the tile and tabs appear on their own |
-| [nocap](https://github.com/WernerVdM97/nocap) | shares limits and cache facts across sessions |
-| [hue-maxxing](https://github.com/WernerVdM97/hue-maxxing) | `huemax set <name>` recolours swd, with no config ([docs/configuration.md](docs/configuration.md#palette)) |
-| your harness | [CONVENTIONS.md](CONVENTIONS.md) |
+| `swd` | the dashboard |
+| <kbd>prefix</kbd> <kbd>a</kbd> | the same, as a tmux popup |
+| `swd ls` | agents as a list, or `--json` |
+| `swd stats` | tokens and spend |
 
-## Configuration
+In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kbd>Space</kbd> drill in (popup), <kbd>b</kbd> alerts, <kbd>e</kbd> estimator, <kbd>q</kbd> quit.
 
-`~/.config/swarmdeck/swarmdeck.conf`, one `KEY=value` per line, or `swd config set KEY VALUE`. Keys: [docs/configuration.md](docs/configuration.md).
+<table>
+<tr>
+<td width="54%"><img src="docs/assets/popup.png" alt="The dashboard as a tmux popup over a code diff"></td>
+<td width="46%"><img src="docs/assets/stats.png" alt="swd stats: spend per day, per model and per turn"></td>
+</tr>
+<tr>
+<td align="center"><sub>A popup over whatever you were doing</sub></td>
+<td align="center"><sub><code>swd stats</code>: where the money went</sub></td>
+</tr>
+</table>
 
-## Contributing
+<p align="center">
+<img src="docs/assets/phone.png" alt="The dashboard on a narrow client: the agent list, and one agent's plan" width="80%">
+<br>
+<sub>From your phone over SSH. No Nerd Font needed.</sub>
+</p>
 
-Adapters for other agent harnesses are welcome. Start with [CONVENTIONS.md](CONVENTIONS.md).
+> [!NOTE]
+> The plan steps and percentages come from the [progress estimator](docs/estimator.md). It is off by default, because it makes small Haiku calls, and has a hard daily cap of USD 0.05. Limits, cache and spend need the [statusline feed](docs/claude.md#statusline), which nocap sets up for you.
 
-## License
+## Works with
+
+| | |
+| --- | --- |
+| 🧢 [nocap](https://github.com/WernerVdM97/nocap) | the Claude Code statusline; feeds swarmdeck limits, cache and spend |
+| 💍 [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) | the tmux bar; the tile and tabs above appear on their own |
+| 🎨 [hue-maxxing](https://github.com/WernerVdM97/hue-maxxing) | one theme for all of it; `huemax set nord` and swarmdeck follows |
+
+## Docs
+
+| | |
+| --- | --- |
+| [Install](docs/install.md) | options, TPM, dev channel, uninstall |
+| [Command line](docs/cli.md) | every command and key |
+| [Configuration](docs/configuration.md) | settings and palette |
+| [Claude Code](docs/claude.md) · [tmux](docs/tmux.md) | how each one is wired |
+| [Alerts](docs/alerts.md) · [Estimator](docs/estimator.md) · [Ledger](docs/ledger.md) | what they do, cost and store |
+| [Troubleshooting](docs/troubleshooting.md) | when something looks off |
+| [Architecture](docs/architecture.md) | how it fits together |
+
+Want your own agent harness on the deck? Adapters are welcome: start with [CONVENTIONS.md](CONVENTIONS.md).
+
+## Licence
 
 [MIT](LICENSE)
