@@ -142,6 +142,45 @@ class InstallTest(InstallCase):
     with open(os.path.join(self.bin, "swd")) as f:
       self.assertEqual(f.read(), "mine")
 
+  def test_a_failed_or_interrupted_run_keeps_the_version_that_worked(self):
+    self.assertEqual(self.install()[0], 0)
+    for stub in ("exit 1", 'case "$1" in */x) kill -INT $PPID; sleep 1; exit 1;; esac; exec /bin/mv "$@"',
+                 'case "$1" in */.new.*) exit 1;; esac; exec /bin/mv "$@"'):
+      self.stub("mv", stub + "\n")
+      self.assertNotEqual(self.install()[0], 0, stub)
+      self.assertIn("usage: swd", self.run_swd("--help")[1], stub)
+      self.assertEqual([n for n in os.listdir(self.data) if n.startswith((".new", ".old"))], [], stub)
+    os.remove(os.path.join(self.stubs, "mv"))
+    self.assertEqual(self.install()[0], 0)
+
+  def test_a_link_to_something_else_is_left_alone(self):
+    os.makedirs(self.bin)
+    for name in ("swd", "swarmdeck"):
+      link = os.path.join(self.bin, name)
+      for target in ("/opt/pipx/venvs/swarmdeck/bin/swd", "/code/swarmdeck/main/bin/swd"):
+        os.symlink(target, link)
+        self.assertEqual(self.install()[0], 1)
+        self.assertFalse(os.path.exists(self.data))
+        self.install("--uninstall")
+        self.assertEqual(os.readlink(link), target)
+        os.remove(link)
+
+  def test_files_it_did_not_write_are_left_alone(self):
+    self.install()
+    mine = os.path.join(self.data, "mine", "f")
+    os.makedirs(os.path.dirname(mine))
+    open(mine, "w").close()
+    self.install("--ref", "v9")
+    self.install("--uninstall")
+    self.assertEqual(os.listdir(self.data), ["mine"])
+    self.assertTrue(os.path.exists(mine))
+
+  def test_odd_refs_and_a_relative_data_home(self):
+    for ref in ("current", "..", ".x", "-x"):
+      self.assertEqual(self.install("--ref=" + ref)[0], 1, ref)
+    self.assertEqual(self.install(XDG_DATA_HOME="rel")[0], 0)
+    self.assertIn("usage: swd", self.run_swd("--help")[1])
+
   def test_a_bin_folder_off_path_is_warned_about(self):
     _, _, err = self.install()
     self.assertIn("is not on your PATH", err)

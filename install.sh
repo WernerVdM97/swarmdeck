@@ -13,7 +13,8 @@ main() {
 
   local url_base="${SWARMDECK_URL_BASE:-https://github.com/$OWNER/$REPO/archive}"
   local api_base="${SWARMDECK_API_BASE:-https://api.github.com/repos/$OWNER/$REPO}"
-  local data="${XDG_DATA_HOME:-$HOME/.local/share}/swarmdeck"
+  local data="$HOME/.local/share/swarmdeck"
+  case "${XDG_DATA_HOME:-}" in /*) data="$XDG_DATA_HOME/swarmdeck" ;; esac  # a relative one is invalid
   local bin="$HOME/.local/bin"
   local ref="" want_claude=0 uninstall=0 rc=0
 
@@ -34,10 +35,13 @@ main() {
   fi
 
   check_prereqs
-  local tmp
+  # refuse before touching anything when a command name is someone else's
+  check_link "$data" "$bin/swd"
+  check_link "$data" "$bin/swarmdeck"
+  local tmp stage="$data/.new.$$"
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/swarmdeck-install.XXXXXX")"
   # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" EXIT
+  trap "rm -rf '$tmp' '$stage'" EXIT
 
   local tarball
   if [ -n "${SWARMDECK_TARBALL:-}" ]; then
@@ -63,6 +67,7 @@ main() {
     [ -n "$version" ] || version=local
   fi
   version="$(printf '%s' "$version" | tr '/ ' '--')"
+  case "$version" in current|.*|-*) die "cannot install a version called $version" ;; esac
 
   local made_bin=0
   if [ ! -d "$bin" ]; then made_bin=1; fi
@@ -72,16 +77,15 @@ main() {
     if [ "$made_bin" = 1 ]; then echo "created-bin-dir" >>"$data/.installer"; fi
   fi
 
-  rm -rf "${data:?}/${version:?}"
-  mv "$tmp/x" "$data/$version"
-  ln -sfn "$version" "$data/current"
+  mv "$tmp/x" "$stage" || die "could not write to $data"
+  put_in_place "$stage" "$data" "$version"
   say "installed $data/$version"
   say "linked    $data/current -> $version"
 
-  # drop older versions; the new one is live
+  # drop older versions, the folders that hold bin/swd; the new one is live
   local d
   for d in "$data"/*; do
-    if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(basename "$d")" != "$version" ]; then rm -rf "$d"; fi
+    if [ -d "$d" ] && [ ! -L "$d" ] && [ -x "$d/bin/swd" ] && [ "$(basename "$d")" != "$version" ]; then rm -rf "$d"; fi
   done
 
   link "$data/current/bin/swd" "$bin/swd"
@@ -156,20 +160,39 @@ latest_tag() {
   printf '%s\n' "$tag"
 }
 
-link() {
-  local target="$1" at="$2"
-  if [ -e "$at" ] || [ -L "$at" ]; then
-    if [ -L "$at" ]; then
-      case "$(readlink "$at")" in
-        */swarmdeck/*) ;;
-        *) die "$at exists and is not a swarmdeck link; move it away and re-run" ;;
-      esac
-    else
-      die "$at exists and is not a link; move it away and re-run"
-    fi
+# put_in_place STAGE DATA VERSION: only renames, so a run that fails or is interrupted leaves the
+# version that worked
+put_in_place() {
+  local stage="$1" data="$2" version="$3" old="$2/.old.$$"
+  trap '' INT TERM HUP
+  if [ -d "$data/$version" ]; then mv "$data/$version" "$old"; fi
+  if ! mv "$stage" "$data/$version"; then
+    if [ -d "$old" ]; then mv "$old" "$data/$version"; fi
+    die "could not write to $data"
   fi
-  ln -sfn "$target" "$at"
-  say "linked    $at -> $target"
+  ln -sfn "$version" "$data/current"
+  trap - INT TERM HUP
+  rm -rf "${data:?}"/.old.* "${data:?}"/.new.*
+}
+
+# ours DATA LINK: is it a link this installer made, and not one to a clone or another package
+ours() {
+  [ -L "$2" ] || return 1
+  case "$(readlink "$2")" in
+    "$1/current/bin/swd"|*/share/swarmdeck/current/bin/swd) return 0 ;;
+  esac
+  return 1
+}
+
+check_link() {
+  if ours "$1" "$2"; then return 0; fi
+  if [ -L "$2" ]; then die "$2 exists and is not a link this installer made; move it away and re-run"; fi
+  if [ -e "$2" ]; then die "$2 exists and is not a link; move it away and re-run"; fi
+}
+
+link() {
+  ln -sfn "$1" "$2"
+  say "linked    $2 -> $1"
 }
 
 do_uninstall() {
@@ -184,18 +207,19 @@ do_uninstall() {
     fi
   fi
   for l in "$bin/swd" "$bin/swarmdeck"; do
-    if [ -L "$l" ]; then
-      case "$(readlink "$l")" in
-        */swarmdeck/*) rm -f "$l"; say "removed   $l"; found=1 ;;
-      esac
-    fi
+    if ours "$data" "$l"; then rm -f "$l"; say "removed   $l"; found=1; fi
   done
   if [ -d "$data" ]; then
     local made_bin=0 real
     real="$(cd "$data" && pwd -P)"
     if [ -f "$data/.installer" ] && grep -q '^created-bin-dir$' "$data/.installer"; then made_bin=1; fi
-    rm -rf "${data:?}"
-    say "removed   $data"
+    local d
+    for d in "$data"/*; do
+      if [ -d "$d" ] && [ ! -L "$d" ] && [ -x "$d/bin/swd" ]; then rm -rf "${d:?}"; fi
+    done
+    rm -rf "${data:?}"/.old.* "${data:?}"/.new.*
+    rm -f "$data/current" "$data/.installer"
+    if rmdir "$data" 2>/dev/null; then say "removed   $data"; else say "kept      $data (it holds files swarmdeck did not put there)"; fi
     found=1
     # macOS's python keeps bytecode under ~/Library/Caches, mirroring the source path
     if [ -d "$HOME/Library/Caches/com.apple.python$real" ]; then
