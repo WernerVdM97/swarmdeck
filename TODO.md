@@ -42,7 +42,7 @@ None open.
 
 ## Release
 
-- [ ] Fast-forward `main` from `dev` and release `v0.1.1` with a GitHub release (the installers use `releases/latest`). Your push and your call
+- [x] Fast-forward `main` from `dev` and release `v0.1.1` with a GitHub release (the installers use `releases/latest`). Your push and your call
 
 ## Closed, do not reopen
 
