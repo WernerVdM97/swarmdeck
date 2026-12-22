@@ -68,7 +68,7 @@ JUMP_X = 6           # a tap this far into a list row (face, state glyph) jumps 
 AHEAD = 2            # roadmap steps shown after the current one when rows are short
 MAX_FOLLOWUPS = 3
 # the wide header's count pills; a new session ("spawned") counts as idle
-COUNT_STATES = ("waiting", "error", "done", "quiet", "running", "idle")
+COUNT_STATES = ("waiting", "error", "done", "quiet", state.DELEGATING, "running", "idle")
 DASH = "-"           # the stand-in for an unknown value
 
 Listing = namedtuple("Listing", "lines starts sel_end")
@@ -210,6 +210,7 @@ class Agent(object):
     self.id = rec["id"]
     self.subs = subs
     self.st = state.effective_state(rec, subs)
+    self.working = len(state.working(rec, subs))
     self.since = self._since()
     cwd = _str(rec.get("cwd"))
     folder = os.path.basename(cwd.rstrip("/")) if cwd and cwd.strip("/") else None
@@ -249,7 +250,10 @@ class Agent(object):
     return sum(1 for _, s in self.todos if s == "completed"), len(self.todos)
 
   def _since(self):
-    pick = [r for r in [self.rec] + self.subs if r["state"] == self.st]
+    if self.st == state.DELEGATING:  # no record has that state: since the turn ended
+      pick = [self.rec]
+    else:
+      pick = [r for r in [self.rec] + self.subs if r["state"] == self.st]
     times = [r.get("state_since", r.get("ts")) for r in pick]
     times = [t for t in times if state.finite_number(t)]
     return min(times) if times else None
@@ -628,7 +632,8 @@ def headless_lines(ctx, w):
 # ---------- detail (D3 drill-in) ----------
 
 def _doing(ctx, a):
-  """The activity line: the running tool, what a waiting or failed agent says, quiet time."""
+  """The activity line: the running tool, what a waiting or failed agent says, quiet time,
+  the subagents a resting parent waits on."""
   st = a.st
   if st == "running" and a.tool:
     t = a.tool + (" " + fmt_age(ctx.age(a.tool_since)) if a.tool_since is not None else "")
@@ -641,6 +646,9 @@ def _doing(ctx, a):
     return L().add("no events for " + fmt_age(ctx.age(a.since)), "fg_mute", None, "i")
   if st == "done":
     return L().add("finished, unread", "ok")
+  if st == state.DELEGATING:
+    n = "%d subagent%s working" % (a.working, "" if a.working == 1 else "s")
+    return L().add(_sglyph(ctx, st) + " ", _scol(st)).add(n, "fg_dim")
   return L()
 
 

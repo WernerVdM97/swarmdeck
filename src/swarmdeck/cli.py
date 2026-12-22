@@ -155,13 +155,13 @@ def _walk(nodes, depth=0):
       yield item
 
 
-def _line(depth, rec, now, idw):
+def _line(depth, rec, st, now, idw):
   where = rec.get("label") if rec.get("headless") else None
   if not where:
     where = "%s/%s" % (rec.get("window") or "-", rec.get("pane") or "-")
   age = fmt_age(now - rec.get("state_since", rec.get("ts", now)))
-  return "%s%-*s %-8s %4s  %-9s %s" % ("  " * depth, idw, rec["id"], rec.get("state", "?"),
-                                       age, where, short_cwd(rec.get("cwd")))
+  return "%s%-*s %-10s %4s  %-9s %s" % ("  " * depth, idw, rec["id"], st,
+                                        age, where, short_cwd(rec.get("cwd")))
 
 
 def cmd_ls(args):
@@ -181,13 +181,13 @@ def cmd_ls(args):
   now = time.time()
   rows = [(d, n) for grp in (agents, headless) for d, n in _walk(grp)]
   idw = max([len(n["id"]) + 2 * d for d, n in rows] + [1])
-  out = []
-  for d, n in _walk(agents):
-    out.append(_line(d, n, now, idw - 2 * d))
+  # a top-level agent as the tabs and the dashboard show it, a subagent as it is
+  eff = {top["id"]: state.effective_state(top, subs) for top, subs in state._families(records)}
+  line = lambda d, n: _line(d, n, eff.get(n["id"], n["state"]), now, idw - 2 * d)
+  out = [line(d, n) for d, n in _walk(agents)]
   if headless:
     out.append("headless:")
-    for d, n in _walk(headless):
-      out.append(_line(d, n, now, idw - 2 * d))
+    out += [line(d, n) for d, n in _walk(headless)]
   if out:
     sys.stdout.write("\n".join(out) + "\n")
   return 0
@@ -287,6 +287,7 @@ def _tick_work():
     if state.derive_quiet(r, now) is not r:
       store.update(r["id"], emit.stage_alert(
         lambda cur: state.derive_quiet(cur, now) if cur else None, alerts))
+  emit.release_held(now, alerts)
   emit.deliver_alerts(alerts)
   emit.safe_publish()
 

@@ -2,8 +2,11 @@
 import math
 import re
 
+# A parent that ended its turn while subagents still work. Only effective_state gives it; no
+# record ever holds it
+DELEGATING = "delegating"
 # Most urgent first (spec R1)
-URGENCY = ("waiting", "error", "done", "quiet", "running", "spawned", "idle")
+URGENCY = ("waiting", "error", "done", "quiet", DELEGATING, "running", "spawned", "idle")
 # "gone" is a tombstone left by `end`: terminal, never rolled up
 GONE = "gone"
 STATES = frozenset(URGENCY) | {GONE}
@@ -19,11 +22,16 @@ MOVED_ON_AFTER = 2.0
 COMPACT_MAX = 600
 # A new session nobody prompts for this long settles to idle
 NEW_FOR = 600
+# A subagent silent for this long, whatever it was running, died without a stop event
+LOST_AFTER = 1800
+# Seconds a killed subagent's last async hook may be stamped after the end of its parent's turn
+BG_SLACK = 2.0
 # The same tool call (tool and input) this many times in a row is a loop
 LOOP_AT = 3
 
 _ANY = None
 _ACTIVE = frozenset(["spawned", "running", "waiting", "quiet"])
+AT_REST = frozenset(["done", "idle"])
 
 # event -> (target state, allowed source states or _ANY)
 # A late tool_end/done after an interrupt or error must not resurrect the agent.
@@ -47,7 +55,7 @@ _NEEDS_RECORD = frozenset(["interrupt", "seen"])
 _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "tool", "tool_since", "ticks", "wait_tool", "ended_tools", "resume",
                        "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
-                       "run_since", "alerted", "milestones", "next", "est", "est_at",
+                       "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
                        "drift", "drift_text", "resume_run"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
@@ -177,6 +185,7 @@ def apply_event(rec, ev):
   r["ts"] = ts
   if cur != to:
     r["state_since"] = ts
+    r.pop("alert_held", None)
   r["state"] = to
   # run_since: start of the current run; survives waiting/quiet gaps, kept into done.
   # resume_run (a background task reporting back) carries a done run on instead
@@ -274,11 +283,21 @@ def _expire_compaction(rec, now):
   return r
 
 
+def _write_off(rec, now):
+  """A subagent past LOST_AFTER is idle. One that waits for the user may wait for ever."""
+  ts = rec.get("ts")
+  if (not rec.get("parent") or rec.get("state") not in ("spawned", "running", "quiet")
+      or not finite_number(ts) or now - ts < LOST_AFTER):
+    return rec
+  r = {k: v for k, v in rec.items() if k not in ("tool", "tool_since", "tool_fps", "run_since")}
+  return dict(r, state="idle", state_since=ts + LOST_AFTER)
+
+
 def derive_quiet(rec, now, after=QUIET_AFTER):
   """running, no tool in flight, no event for `after` seconds -> quiet. A new session
-  (spawned, top-level) nobody prompted for NEW_FOR seconds -> idle. Also ends a
-  compaction that outlived COMPACT_MAX."""
-  rec = _expire_compaction(rec, now)
+  (spawned, top-level) nobody prompted for NEW_FOR seconds -> idle, as is a subagent silent
+  for LOST_AFTER. Also ends a compaction that outlived COMPACT_MAX."""
+  rec = _write_off(_expire_compaction(rec, now), now)
   if rec.get("state") == "spawned" and not rec.get("parent"):
     since = rec.get("state_since", rec.get("ts"))
     if finite_number(since) and now - since >= NEW_FOR:
@@ -331,12 +350,31 @@ def _families(records):
   return [(by_id[i], s) for i, s in subs.items()]
 
 
+def _left_behind(rec, sub):
+  """Whether sub was over when rec's turn ended, though no stop event said so. Claude lists the
+  background subagents then (`bg_agents`, as of `bg_at`): one that is not listed and has done
+  nothing since was killed."""
+  at, listed = rec.get("bg_at"), rec.get("bg_agents")
+  return (finite_number(at) and sub["ts"] <= at + BG_SLACK
+          and not (isinstance(listed, list) and sub["id"] in listed))
+
+
+def working(rec, subs):
+  """The subagents still alive for rec, a parent at rest."""
+  return [s for s in subs if s["state"] in _ACTIVE and not _left_behind(rec, s)]
+
+
 def effective_state(rec, subs):
-  """Own state; subagents lift it only while the parent itself is active."""
-  states = [rec["state"]]
-  if rec["state"] in _ACTIVE:
-    states += [s["state"] for s in subs if s["state"] in _BUBBLE]
-  return most_urgent(states)
+  """Own state, or `delegating` for a parent at rest whose subagents (nested ones included)
+  still work. A subagent that needs the user lifts a parent that is active or delegating."""
+  own = rec["state"]
+  if own in AT_REST:
+    if not working(rec, subs):
+      return own
+    own, subs = DELEGATING, [s for s in subs if not _left_behind(rec, s)]
+  elif own not in _ACTIVE:
+    return own
+  return most_urgent([own] + [s["state"] for s in subs if s["state"] in _BUBBLE])
 
 
 def _zero():

@@ -52,16 +52,17 @@ GLYPHS = {
   "sum": ("\u03a3", "\u03a3"),
 }
 
-# state -> glyph per tier (ux.md S1; plain: > ! check cross z - +)
+# state -> glyph per tier (ux.md S1; plain: > ! check cross z - +). "delegating", an hourglass
+# or a doubled "running", is a parent that rests while its subagents work
 STATE_GLYPH = {
   NERD: {
     "running": "\U000F040A", "waiting": "\U000F0E47", "done": "\U000F012C",
     "quiet": "\U000F04B2", "error": "\U000F0159", "idle": "\U000F0766",
-    "spawned": "\U000F0419",
+    "spawned": "\U000F0419", "delegating": "\U000F078C",
   },
   PLAIN: {
     "running": ">", "waiting": "!", "done": "\u2713", "quiet": "z",
-    "error": "\u2717", "idle": "-", "spawned": "+",
+    "error": "\u2717", "idle": "-", "spawned": "+", "delegating": "\u00bb",
   },
 }
 
@@ -69,7 +70,7 @@ STATE_GLYPH = {
 # session nobody has prompted yet: drawn as its own state, counted as idle.
 STATE_COLOUR = {
   "waiting": "warn", "error": "error", "done": "ok", "quiet": "muted",
-  "running": "blue", "spawned": "purple", "idle": "fg_faint",
+  "running": "blue", "spawned": "purple", "idle": "fg_faint", "delegating": "info",
 }
 
 SPINNER = {

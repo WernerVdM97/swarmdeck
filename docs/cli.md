@@ -6,7 +6,7 @@
 | --- | --- |
 | `swd` | in a terminal, opens the dashboard (full layout: list and detail) |
 | `swd dash [--popup] [--tier nerd\|plain] [--client-width N]` | the dashboard; `--popup` is the compact layout tmux's popup runs |
-| `swd ls [--json]` | agents and their states |
+| `swd ls [--json]` | agents and their states, as the tabs show them; in `--json` each record has its own stored state and `rollup` counts what the tabs show |
 | `swd clear ID\|--all` | drop an agent record |
 | `swd emit [-] [--id ID --event EV …]` | one event in, by flags or JSON on stdin (what adapters call, see [../CONVENTIONS.md](../CONVENTIONS.md)) |
 | `swd hook claude EVENT` | Claude hook payload on stdin, mapped to an emit; never fails or prints |

@@ -16,7 +16,7 @@ Clients narrower than 63 columns should get the plain glyph tier and Greek faces
 
 ## tmux-onebar tile
 
-`swd integration onebar` prints swarmdeck's tile for [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) (save it as `swd.tile`, or let onebar's registry run the command). The tile has the swd glyph as its icon block, the colour of the roll-up state (`@swd_tile_state`, hidden when empty), the counts as its text (`@swd_tile_text`, Nerd or plain by client width) and runs `swd tick` as its job, at most once per 10 s. Colours use the shared hue and role names; waiting is `warn`, error `error`, done `ok`, quiet `muted`, running `blue`, spawned `purple` and idle `fg_faint`.
+`swd integration onebar` prints swarmdeck's tile for [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) (save it as `swd.tile`, or let onebar's registry run the command). The tile has the swd glyph as its icon block, the colour of the roll-up state (`@swd_tile_state`, hidden when empty), the counts as its text (`@swd_tile_text`, Nerd or plain by client width) and runs `swd tick` as its job, at most once per 10 s. Colours use the shared hue and role names; waiting is `warn`, error `error`, done `ok`, quiet `muted`, delegating `info`, running `blue`, spawned `purple` and idle `fg_faint`. The tile file lists them, so print it again (or run `onebar rebuild`) after an update that adds a state.
 
 `swd integration nocap` prints swarmdeck's segment for the [nocap](https://github.com/WernerVdM97/nocap) statusline (save it as `~/.local/share/nocap/segments/swd.sh`; list `swd` in nocap's `right=` if you set that list yourself). It works outside tmux. Each time swd publishes (every event and every tick) it also writes `$SWD_STATE_DIR/rollup`, two lines: the roll-up state word and the counts as plain text (headless runs included), both empty when nothing is running. The segment reads that file with `read`, so there is no Python start-up on the statusline's path, and hides itself when the file is missing, empty or older than 10 minutes. It shows a tile at rank 30 on the right, in the state's hue.
 
@@ -30,7 +30,7 @@ When `@onebar_version` is set, swd also publishes tab content per window and one
 | `@onebar_tab_icon_plain` | the same with plain glyphs and Greek faces, for narrow and no-Nerd-Font clients |
 | `@onebar_tab_note` | the dim text after the title: `d/t` or, while the run lasts, the estimate, then `+n` for the other agents |
 
-swd never sets `@onebar_tab_text`, so a tool that names tabs keeps the title. The three options are unset on a window with no agents, and on every window when onebar is not loaded. `@swd_win_*` and `@swd_pill_*` are published either way, for hand-written configs. Hues use the shared names (waiting `warn`, error `error`, done `ok`, quiet `muted`, running `blue`, spawned `purple`, idle `fg_faint`, loop `rose`, drift `orange`).
+swd never sets `@onebar_tab_text`, so a tool that names tabs keeps the title. The three options are unset on a window with no agents, and on every window when onebar is not loaded. `@swd_win_*` and `@swd_pill_*` are published either way, for hand-written configs. Hues use the shared names (waiting `warn`, error `error`, done `ok`, quiet `muted`, delegating `info`, running `blue`, spawned `purple`, idle `fg_faint`, loop `rose`, drift `orange`).
 
 `@swd_state` is not the roll-up: it is the per-pane option above, so the tile reads `@swd_tile_state`.
 

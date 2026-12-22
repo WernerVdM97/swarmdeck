@@ -33,14 +33,14 @@ class StateGlyphTest(unittest.TestCase):
 
   def test_nerd_states_follow_the_picker(self):
     want = {"running": 0xF040A, "waiting": 0xF0E47, "done": 0xF012C, "quiet": 0xF04B2,
-            "error": 0xF0159, "idle": 0xF0766, "spawned": 0xF0419}
+            "error": 0xF0159, "idle": 0xF0766, "spawned": 0xF0419, "delegating": 0xF078C}
     for st, cp in want.items():
       self.assertEqual(glyphs.state_glyph(st, "nerd"), chr(cp), st)
 
   def test_plain_states(self):
     # ux.md round 3: state glyphs > ! (check) (cross) z - +
     want = {"running": ">", "waiting": "!", "done": "\u2713", "error": "\u2717",
-            "quiet": "z", "idle": "-", "spawned": "+"}
+            "quiet": "z", "idle": "-", "spawned": "+", "delegating": "\u00bb"}
     for st, ch in want.items():
       self.assertEqual(glyphs.state_glyph(st, "plain"), ch, st)
 
@@ -57,6 +57,7 @@ class StateGlyphTest(unittest.TestCase):
     self.assertEqual(c["quiet"], "muted")
     self.assertEqual(c["spawned"], "purple")  # a new session, plus_circle_outline
     self.assertEqual(c["idle"], "fg_faint")
+    self.assertEqual(c["delegating"], "info")  # near running, far from waiting
     self.assertNotIn("accent", c.values())
 
   def test_state_glyph_is_one_cell(self):

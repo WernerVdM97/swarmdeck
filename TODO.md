@@ -29,12 +29,13 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 - [x] idle agents with pending propts (half written) should show a little notepad edit icon/status? or substatus like idea. I guess it still falls under idle but is now like a type of idle? idk does this make sense? woudl it be worth grouping in a similar way to what we want to do with in progress idle?
   - dropped 22 Dec 2026
 - [ ] Long-idle agents should sleep after the cache runs cold. Also check the cold-cache icon: is it shown at all?
-- [ ] New state for a parent that has ended its turn but still has live subagents. Seen 17 Dec 2026: `<placeholder-user> skill research` showed `idle` (○) while its "Blind judge, PRs 6-10" subagent was running
+- [x] New state for a parent that has ended its turn but still has live subagents. Seen 17 Dec 2026: `<placeholder-user> skill research` showed `idle` (○) while its "Blind judge, PRs 6-10" subagent was running
   - today the roll-up uses the parent's own state, and subagents only lift it for `waiting` or `error`, and only while the parent is active (`effective_state`, `state.py:332`), so a parent at `done` or `idle` hides working children
   - `idle` and `sleeping` are both wrong. Treat it as running-like and acceptably blocked: no alert, not urgent, not counted as needing you. It must not be called `waiting` (top urgency, drives alerts). Candidates: `delegating`, `blocked`, `holding`; an hourglass glyph with a tier-plain fallback (`glyphs.state_glyph`)
   - needs a slot in `URGENCY` (probably between `running` and `quiet`), the tab, the pill count, the dashboard row and the drill-in, plus `NEW_FOR` and `QUIET_AFTER` rules so it does not decay to `quiet` while children run
   - derived, not stored: the parent's own state stays `done` or `idle`; the roll-up becomes the new state while any child is in `_SUB_LIVE` (`hook_claude.py:49`: `running`, `quiet`) and falls back when the last child ends (a `done` not yet seen must still ring)
   - depends on the stray-subagent bug: orphaned records would keep a parent in this state for ever
+  - done 22 Dec 2026: `delegating`, an hourglass in `info`, derived in `state.effective_state`. The `done` bell waits for the last subagent (`emit.release_held`); a killed one stops counting at the end of the turn (`bg_at`) or after 30 minutes of silence (`LOST_AFTER`)
 - [ ] Dashboard "reset" key: clear stale records like `swd clear --all` but keep records whose pane and pid are alive and that are not strays, with a confirm. Today only the CLI can clear, and stale records do not recover by themselves (`reap_reason`, `tmuxio._usable` at `tmuxio.py:229`). Seen again 17 Dec 2026: 5 strays at 2.9 to 3.1h, cleared by hand with `swd clear ID`
   - better than a button alone: auto-recover, reaping a parentless record whose id is not a session id after a short grace period (see the stray-subagent bug). This part is done (22 Dec 2026, no grace period needed); the key is not
 

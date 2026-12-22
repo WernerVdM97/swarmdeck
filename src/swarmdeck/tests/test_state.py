@@ -46,10 +46,10 @@ class UrgencyTest(unittest.TestCase):
   def test_order_is_spec_order(self):
     self.assertEqual(
       list(state.URGENCY),
-      ["waiting", "error", "done", "quiet", "running", "spawned", "idle"])
+      ["waiting", "error", "done", "quiet", "delegating", "running", "spawned", "idle"])
 
-  def test_states_are_the_seven_of_r1_plus_gone(self):
-    self.assertEqual(set(state.STATES), set(ALL) | {"gone"})
+  def test_states_are_the_seven_of_r1_plus_delegating_and_gone(self):
+    self.assertEqual(set(state.STATES), set(ALL) | {"delegating", "gone"})
     self.assertNotIn("gone", state.URGENCY)
 
   def test_most_urgent_every_adjacent_pair(self):
@@ -554,7 +554,7 @@ class QuietTest(unittest.TestCase):
     self.assertEqual((out["state"], out["state_since"]), ("idle", 1000.0 + state.NEW_FOR))
     self.assertNotIn("run_since", out)
     sub = dict(r, parent="p")
-    self.assertIs(state.derive_quiet(sub, now=99999.0), sub)
+    self.assertIs(state.derive_quiet(sub, now=1000.0 + state.LOST_AFTER - 1), sub)
 
   def test_event_wakes_quiet(self):
     _, r = state.apply_event(rec("quiet"), ev("tool_start", tool="bash"))
@@ -673,7 +673,7 @@ class RollupTest(unittest.TestCase):
             agent("3", "waiting", "@2"), agent("4", "done", "@3")]
     g = state.global_rollup(recs)
     self.assertEqual(g["counts"], {"waiting": 1, "error": 0, "done": 1, "quiet": 0,
-                                   "running": 2, "spawned": 0, "idle": 0})
+                                   "delegating": 0, "running": 2, "spawned": 0, "idle": 0})
     self.assertEqual(g["total"], 4)
     self.assertEqual(g["state"], "waiting")
 
@@ -709,9 +709,10 @@ class RollupTest(unittest.TestCase):
       self.assertEqual(state.window_rollup(recs)["@1"]["state"], "running")
       self.assertEqual(state.global_rollup(recs)["counts"]["running"], 1)
 
-  def test_orphaned_subagent_does_not_pin_a_finished_parent(self):
-    for parent in ("done", "idle", "error"):
-      for hot in ("waiting", "error"):
+  def test_a_failed_subagent_does_not_pin_a_finished_parent(self):
+    # a waiting one is alive and needs the user, so it lifts a done or idle parent (test_delegating)
+    for parent, hots in (("done", ["error"]), ("idle", ["error"]), ("error", ["waiting", "error"])):
+      for hot in hots:
         recs = [agent("p", parent, "@1"), agent("s", hot, "@1", parent="p")]
         want = parent
         self.assertEqual(state.window_rollup(recs)["@1"]["state"], want, (parent, hot))
@@ -737,7 +738,7 @@ class RollupTest(unittest.TestCase):
     self.assertEqual(state.effective_state(p, [agent("s", "waiting", parent="p")]), "waiting")
     self.assertEqual(state.effective_state(p, []), "running")
     self.assertEqual(state.effective_state(agent("p", "idle"),
-                                           [agent("s", "waiting", parent="p")]), "idle")
+                                           [agent("s", "error", parent="p")]), "idle")
 
   def test_subagents_in_other_window_still_roll_to_parent_window(self):
     recs = [agent("p", "running", "@1"), agent("s", "waiting", "@2", parent="p")]

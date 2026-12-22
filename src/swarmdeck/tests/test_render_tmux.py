@@ -191,7 +191,7 @@ class WindowGoldenTest(RenderBase):
 
   def test_an_estimate_shows_only_while_the_run_lasts(self):
     for st in state.URGENCY:
-      shown = st in ("waiting", "quiet", "running", "spawned")
+      shown = st in ("waiting", "quiet", "delegating", "running", "spawned")
       for part in self.parts(self.win([rec("a", st, estimate=60)])):
         self.assertEqual("60%" in part, shown, st)
 

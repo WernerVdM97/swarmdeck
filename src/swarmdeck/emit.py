@@ -29,6 +29,9 @@ MAX_PID = 2 ** 31 - 1
 
 FUTURE_SLACK = 5
 PUBLISH_WAIT = 1.0  # seconds a publisher waits for another one before skipping
+# Seconds after the last subagent's end before a held bell rings: Claude prompts the parent at
+# once with the result, and the end of that run rings instead
+HELD_SETTLE = 3.0
 
 
 class UsageError(Exception):
@@ -250,17 +253,32 @@ def _in_tmux():
   return bool(os.environ.get("TMUX") or os.environ.get("SWD_TMUX_SOCKET"))
 
 
-def _stage(old, new, box):
+def _settings(box):
+  if "settings" not in box:
+    box["settings"] = config.load()
+  return box["settings"]
+
+
+def _delegates(rec):
+  """Whether rec, a parent about to be stored at rest, still has subagents at work."""
+  others = [r for r in store.load_all() if r["id"] != rec["id"]]
+  return any(top is rec and state.working(rec, subs) for top, subs in state._families(others + [rec]))
+
+
+def _stage(old, new, box, lifts=False):
   """The record to store for old -> new: new, carrying the alert dedupe marker. An alert
-  that is due is added to box["alerts"] (settings in box["settings"]). Outside tmux there
-  is nothing to ring, so nothing is decided and no marker is written."""
+  that is due is added to box["alerts"] (settings in box["settings"]). A parent done before
+  its subagents gets `alert_held` instead, see release_held. Outside tmux there is nothing to
+  ring, so nothing is decided and no marker is written."""
   if not _in_tmux():
     return new
   found = None
   if new.get("state") in alert.ALERT_STATES and (old or {}).get("state") != new["state"]:
-    if "settings" not in box:
-      box["settings"] = config.load()
-    found = alert.decide(old, new, box["settings"], time.time())
+    if new["state"] == "done" and not new.get("parent") and _delegates(new):
+      new = dict(new, alert_held=new["state_since"])
+      new.pop("alerted", None)
+      return new
+    found = alert.decide(old, new, _settings(box), time.time(), lifts=lifts)
     if found is not None:
       from . import tmuxio
       if not tmuxio.local_records([new]):  # another server's agent: its own hook rings
@@ -278,15 +296,43 @@ def _stage(old, new, box):
   return staged
 
 
-def stage_alert(fn, box):
+def release_held(now, box):
+  """Stage the `done` alerts that waited for subagents: those of parents still done, unseen,
+  and with none at work any more. Run by the tick alone, so the order in which the async hooks
+  of a turn and its subagents are stored does not matter."""
+  if not _in_tmux():
+    return
+  from . import tmuxio
+  for top, subs in state._families(live(store.load_all())):
+    since = top.get("alert_held")
+    if since is None or top["state"] != "done" or state.working(top, subs) or not tmuxio.local_records([top]):
+      continue
+    ends = [s["state_since"] for s in subs if state.finite_number(s.get("state_since")) and s["state_since"] > since]
+    due = max(ends) if ends else now - HELD_SETTLE  # unknown: cleared, or ended without a trace
+    if now - due < HELD_SETTLE:
+      continue
+
+    def fn(rec):
+      if rec is None or rec.get("alert_held") != since:
+        return rec
+      new = {k: v for k, v in rec.items() if k != "alert_held"}
+      found = alert.decide(None, new, _settings(box), now, due=due)
+      if found is not None:
+        new["alerted"] = dict(found.marker)
+        box.setdefault("alerts", []).append(found)
+      return new
+    store.update(top["id"], fn)
+
+
+def stage_alert(fn, box, lifts=False):
   """Wrap a store.update function so the alert decision and its dedupe marker are made
-  inside the same locked write. Never fails the write."""
+  inside the same locked write. Never fails the write. `lifts`: see alert.decide."""
   def wrapped(rec):
     new = fn(rec)
     if new is rec or not isinstance(new, dict):
       return new
     try:
-      return _stage(rec, new, box)
+      return _stage(rec, new, box, lifts)
     except Exception:
       return new
   return wrapped

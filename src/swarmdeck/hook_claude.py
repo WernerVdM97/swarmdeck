@@ -12,7 +12,8 @@ carries only agent_id and agent_type; the subagent's own tool events carry both;
 description is in the parent's PreToolUse of the Agent tool, which comes just before the
 SubagentStart, so descriptions are queued on the parent and taken first in, first out. A
 subagent's row goes done at SubagentStop and stays until the parent's next prompt; one still
-running in the background then stays on (see _bg_from).
+running in the background then stays on (see _bg_from). A parent at rest with one still at work
+shows as `delegating` (state.effective_state), so a killed one must not count: see `bg_at`.
 
 Beyond state, the hook keeps on the record: repo (the git repo, resolved at SessionStart,
 on a cd and at a prompt while unknown; nogit outside one), title (the transcript's last
@@ -192,17 +193,43 @@ def _task_meta(kind, task_id):
 
 def _existing(rec, ev):
   """Only for a record that exists and is not finished or gone: a subagent's own events
-  never create or revive it."""
-  return ev if rec and rec.get("state") in ("spawned", "running", "waiting", "quiet") else None
+  never create or revive it. An idle one was written off for its silence (state.LOST_AFTER),
+  so any tool event brings it back."""
+  st = (rec or {}).get("state")
+  if st == "idle":
+    return dict(ev, event="prompt") if ev["event"] == "tool_end" else ev
+  return ev if st in _ACTIVE else None
 
 
-def _plan_subagent_tool(name, op, key, kind, sid, sub, tool, tid):
+def _adjust_sub_wait(tool, fp):
+  bind = _adjust_permission(tool, fp)
+
+  def adjust(rec, ev):
+    ev = _existing(rec, ev)
+    return ev and bind(rec, ev)
+  return adjust
+
+
+def _adjust_sub_tool_end(rec, ev):
+  ev = _existing(rec, ev)
+  return ev and _adjust_tool_end(rec, ev)
+
+
+def _adjust_sub_start(rec, ev):
+  """SubagentStart also fires when Claude resumes a finished subagent."""
+  return dict(ev, event="prompt") if rec and rec.get("state") in ("done", "error", "idle") else ev
+
+
+def _plan_subagent_tool(name, op, key, kind, sid, sub, tool, tid, fp):
   """A subagent's tool events never touch the parent's in-flight tool, nor create or
   revive a record. A permission request (the user must act) and its resolution reach
   the parent, keyed by agent and tool name; the subagent's own record runs and ends its
-  tools like a top-level agent's."""
+  tools like a top-level agent's. It waits too: a parent at rest stores no wait, so there the
+  subagent's lifts it and rings."""
   if name == "PermissionRequest":
-    return [op("wait", kind=kind, wait_on=key, adjust=_sub_live)]
+    return [op("wait", kind=kind, wait_on=key, adjust=_sub_live),
+            dict(op("wait", agent_id=sub, kind=kind, tool=tool, tool_id=tid,
+                    adjust=_adjust_sub_wait(tool, fp)), lifts=sid)]
 
   def clears(rec, ev):
     return ev if rec and rec.get("state") == "waiting" and rec.get("wait_tool") == key else None
@@ -211,7 +238,7 @@ def _plan_subagent_tool(name, op, key, kind, sid, sub, tool, tid):
     return [{"id": sid, "count": "sub_ticks"},
             dict(op("tool_start", agent_id=sub, tool=tool, tool_id=tid, adjust=_existing), quiet=True)]
   return [op("tool_end", wait_on=key, adjust=clears),
-          dict(op("tool_end", agent_id=sub, tool=tool, tool_id=tid, adjust=_existing), quiet=True)]
+          dict(op("tool_end", agent_id=sub, tool=tool, tool_id=tid, adjust=_adjust_sub_tool_end), quiet=True)]
 
 
 def _push_pending(desc, ts):
@@ -258,12 +285,21 @@ def _synthetic(prompt):
   return isinstance(prompt, str) and _NOT_THE_USERS.match(prompt) is not None
 
 
-def _bg_from(tasks):
+def _turn_over(ts, fields=None):
+  """Fields for the end of a turn: `bg_at`, when `bg_agents` was last known to be complete,
+  and `fields`. Nothing when a later end is stored already."""
+  def fn(rec):
+    at = rec.get("bg_at")
+    return {} if _is_num(at) and ts < at else dict(fields or {}, bg_at=ts)
+  return fn
+
+
+def _bg_from(tasks, ts):
   """Fields holding the ids of the subagents still running in the background, from the
   background_tasks of a Stop. They outlive the user's next prompt."""
   ids = [t["id"] for t in tasks if isinstance(t, dict) and _str(t.get("id"))
          and t.get("type") == "subagent" and t.get("status") == "running"]
-  return lambda rec: {"bg_agents": ids[:MAX_BG] or None} if ids or rec.get("bg_agents") else {}
+  return _turn_over(ts, {"bg_agents": ids[:MAX_BG] or None})
 
 
 def _bg_add(agent_id):
@@ -385,7 +421,7 @@ def _repo_meta(cwd):
 
 
 def plan(name, p, env, ts):
-  """[op]: op is {"id", "ev", "adjust"} for a state event, {"id", "meta"} for a
+  """[op]: op is {"id", "ev", "adjust"} for a state event (see _apply_state), {"id", "meta"} for a
   field update that leaves state and time alone (meta(rec) -> fields)."""
   sid = _str(p.get("session_id")) or _str(env.get("CLAUDE_CODE_SESSION_ID"))
   if not sid:
@@ -405,7 +441,7 @@ def plan(name, p, env, ts):
     return []  # a subagent's compaction or restart is not the parent's
   todos = _todos_from(p.get("tool_input")) if name == "PostToolUse" and tool == "TodoWrite" else None
   if name in _TOOL_EVENTS and sub:
-    ops = _plan_subagent_tool(name, op, "sub:%s:%s" % (sub, tool), kind, sid, sub, tool, tid)
+    ops = _plan_subagent_tool(name, op, "sub:%s:%s" % (sub, tool), kind, sid, sub, tool, tid, fp)
     if todos is not None:
       ops.append({"id": sub, "meta": lambda rec: {"todos": todos}})
     return ops
@@ -427,10 +463,12 @@ def plan(name, p, env, ts):
         ops.append({"id": sid, "meta": lambda rec: None if rec.get("prompt_jira") else {"prompt_jira": keys}})
       return ops
     if name == "Stop":
-      ops = [op("done", adjust=_extras(None, None, _str(p.get("transcript_path"))))]
+      stop = op("done", adjust=_extras(None, None, _str(p.get("transcript_path"))))
       if isinstance(p.get("background_tasks"), list):
-        ops.append({"id": sid, "meta": _bg_from(p["background_tasks"])})
-      return ops
+        stop["also"] = _bg_from(p["background_tasks"], ts)
+      return [stop]
+    if name == "Interrupt":  # Esc also ends the foreground subagents, and no event says so
+      return [dict(op("interrupt"), also=_turn_over(ts))]
     return [op(_SIMPLE[name])]
   if name == "PreToolUse":
     if tool == QUESTION_TOOL:
@@ -468,8 +506,8 @@ def plan(name, p, env, ts):
     aid = _str(p.get("agent_id"))
     if not aid:
       return []
-    return [dict(op("spawn", agent_id=aid, parent=sid, agent_type=_str(p.get("agent_type"))),
-                 label_from=sid)]
+    return [dict(op("spawn", agent_id=aid, parent=sid, agent_type=_str(p.get("agent_type")),
+                    adjust=_adjust_sub_start), label_from=sid)]
   if name == "SubagentStop":
     # internal helper agents stop without ever starting and have no type; a real one stays
     # listed, finished, until the parent's next prompt. It carries no parent, so it never
@@ -492,8 +530,13 @@ def plan(name, p, env, ts):
 
 
 def _apply_state(op, alerts=None):
-  """Apply a state op; `alerts` (a dict) collects alerts that fell due, see emit.stage_alert."""
+  """Apply a state op; `alerts` (a dict) collects alerts that fell due, see emit.stage_alert.
+  op["also"](rec) -> fields to store in the same write, even when the event is ignored.
+  op["lifts"]: the parent whose rest makes a subagent's wait ring; an active one rang itself."""
   box = {}
+  lifts = "lifts" in op
+  if lifts and (store.load(op["lifts"]) or {}).get("state") not in state.AT_REST:
+    alerts = None
 
   def fn(rec):
     ev = op["ev"]
@@ -511,10 +554,25 @@ def _apply_state(op, alerts=None):
       box["changed"] = box["changed"] and (rec or {}).get("state") != new.get("state")
     if box["changed"] and flush:
       op["flushed"] = flush[:2]
+    fields = op["also"](new) if op.get("also") and new and new.get("state") != state.GONE else None
+    if fields:
+      box["changed"] = True
+      new = _merged(new, fields)
     return new
 
-  store.update(op["id"], fn if alerts is None else emit.stage_alert(fn, alerts))
+  store.update(op["id"], fn if alerts is None else emit.stage_alert(fn, alerts, lifts))
   return box.get("changed", False)
+
+
+def _merged(rec, fields):
+  """rec with fields set; a None value removes the field."""
+  r = dict(rec)
+  for k, v in fields.items():
+    if v is None:
+      r.pop(k, None)
+    else:
+      r[k] = v
+  return r
 
 
 def _apply_meta(op):
@@ -529,13 +587,7 @@ def _apply_meta(op):
     if not fields:
       return rec
     box["changed"] = True
-    r = dict(rec)
-    for k, v in fields.items():
-      if v is None:
-        r.pop(k, None)
-      else:
-        r[k] = v
-    return r
+    return _merged(rec, fields)
 
   store.update(op["id"], fn)
   return box.get("changed", False)

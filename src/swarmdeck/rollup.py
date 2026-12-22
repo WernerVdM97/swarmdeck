@@ -14,7 +14,7 @@ NAME = "rollup"
 # The plain glyph tier, copied from ui/glyphs.py because emit must not import the UI (a test
 # pins that); test_rollup checks the two stay equal.
 GLYPH = {"running": ">", "waiting": "!", "done": "\u2713", "quiet": "z", "error": "\u2717",
-         "idle": "-", "spawned": "+"}
+         "idle": "-", "spawned": "+", "delegating": "\u00bb"}
 TAG = {"loop": "\u21bb", "drift": "\u219d"}
 
 

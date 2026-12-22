@@ -47,26 +47,27 @@ def _repo(rec):
   return repo.strip() or "agent"
 
 
-def _duration(old, new):
-  """Seconds the run lasted, or None when its start is unknown."""
-  since = new["state_since"]
+def _duration(old, new, end):
+  """Seconds the run lasted until `end`, or None when its start is unknown."""
   start = new.get("run_since")
   if not state.finite_number(start):
     start = old.get("state_since") if old.get("state") in _RUN_STATES else None
   if not state.finite_number(start):
     return None
-  return float(since) - float(start)
+  return float(end) - float(start)
 
 
-def decide(old_rec, new_rec, settings, now):
-  """Alert for the change old_rec -> new_rec, or None. Never raises."""
+def decide(old_rec, new_rec, settings, now, due=None, lifts=False):
+  """Alert for the change old_rec -> new_rec, or None. Never raises. `due`: when it fell due,
+  for one that was held back; default the change itself. `lifts`: a subagent's wait that
+  counts as its parent's, so `alert_subagents` does not mute it."""
   try:
-    return _decide(old_rec, new_rec, settings, now)
+    return _decide(old_rec, new_rec, settings, now, due, lifts)
   except (TypeError, AttributeError, ValueError, KeyError):
     return None
 
 
-def _decide(old, new, s, now):
+def _decide(old, new, s, now, due, lifts):
   if not isinstance(new, dict):
     return None
   st, since = new.get("state"), new.get("state_since")
@@ -78,7 +79,7 @@ def _decide(old, new, s, now):
   pane = new.get("pane")
   if new.get("headless") or not isinstance(pane, str) or not _PANE.match(pane):
     return None
-  if new.get("parent") and not (s.get_bool("alert_subagents") and st in ("waiting", "error")):
+  if new.get("parent") and not (lifts or (s.get_bool("alert_subagents") and st in ("waiting", "error"))):
     return None
   old = old if isinstance(old, dict) else {}
   if old.get("state") == st:
@@ -86,9 +87,10 @@ def _decide(old, new, s, now):
   marker = {"state": st, "since": float(since)}
   if marker in (new.get("alerted"), old.get("alerted")):
     return None
-  if state.finite_number(now) and now - since > s.get_float("alert_max_age"):
+  due = since if due is None else due
+  if state.finite_number(now) and now - due > s.get_float("alert_max_age"):
     return None
-  dur = _duration(old, new)
+  dur = _duration(old, new, due)
   if st == "done" and (dur is None or dur <= s.get_float("alert_done_min")):
     return None
   label = new.get("label") if isinstance(new.get("label"), str) else None

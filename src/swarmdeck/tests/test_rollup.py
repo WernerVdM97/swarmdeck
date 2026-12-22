@@ -214,7 +214,7 @@ class SegmentTest(Base):
     text = integration.nocap_segment()
     import re
     hues = set(re.findall(r"hue=([a-z_]+)", text))
-    self.assertLessEqual(hues, {"warn", "error", "ok", "muted", "blue", "purple", "fg_faint", "accent"})
+    self.assertLessEqual(hues, {"warn", "error", "ok", "muted", "blue", "purple", "fg_faint", "accent", "info"})
 
 
 if __name__ == "__main__":
