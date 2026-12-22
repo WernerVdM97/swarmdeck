@@ -34,6 +34,8 @@ class TabNameTest(ServerBase):
     for args in setup:
       tmux("set", "-w", "-t", win, *args)
     self.assertEqual(self.get(win, "#{automatic-rename}"), "1")
+    # until its prompt is there, the pane can still be tmux or the default shell on its way to /bin/sh
+    self.assertTrue(wait_for(lambda: tmux("capture-pane", "-p", "-t", win)[1].strip(), 8))
     self.shell = self.get(win, "#{pane_current_command}")  # macOS says bash for /bin/sh
     return win
 
