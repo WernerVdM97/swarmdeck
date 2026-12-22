@@ -1019,6 +1019,161 @@ class TaskNotificationTest(HookBase):
     self.assertIn("run_since", self.rec())
 
 
+class HandBackTest(HookBase):
+  """A subagent's hand-back reaches the parent as a prompt that is not the user's. Text from
+  a 2.1.348 transcript; not captured as a hook payload."""
+
+  NOTE = ("Another Claude session sent a message:\n<agent-message from=\"%s\">\n[Subagent hand-back] "
+          "The text below is the final report of a subagent. AB-9\n</agent-message>" % SUB)
+
+  def test_the_run_goes_on_and_the_other_subagents_stay(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(dict(fx("SubagentStart"), agent_id="other"))
+    self.fire(fx("Stop"))
+    run = self.rec()["run_since"]
+    self.fire(dict(fx("UserPromptSubmit"), prompt=self.NOTE))
+    r = self.rec()
+    self.assertEqual((r["state"], r["run_since"]), ("running", run))
+    self.assertNotIn("prompt_jira", r)
+    self.assertEqual(self.rec("other")["state"], "spawned")
+    self.fire(fx("SubagentStop"))
+    self.assertEqual((self.rec(SUB)["state"], self.rec(SUB)["parent"]), ("done", SID))
+
+  def test_a_prompt_that_only_mentions_one_is_the_users(self):
+    self.start()
+    self.fire(fx("Stop"))
+    run = self.rec()["run_since"]
+    self.fire(dict(fx("UserPromptSubmit"), prompt="why did <agent-message from=x> show up?"))
+    self.assertNotEqual(self.rec()["run_since"], run)
+
+
+class LateSubagentStopTest(HookBase):
+  """17 Dec 2026: a subagent that outlived its purged tombstone came back as a parentless
+  `done` row at its SubagentStop, and stayed as an idle one."""
+
+  def test_a_stop_never_creates_a_record(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual(self.rec(SUB)["state"], "gone")
+    self.assertEqual(state.purge_gone(store.load_all(), self.now + state.GONE_KEEP + 1), [SUB])
+    store.delete(SUB)
+    self.tick(state.GONE_KEEP + 1)
+    self.fire(fx("SubagentStop"))
+    self.assertIsNone(self.rec(SUB))
+
+
+class BackgroundSubagentTest(HookBase):
+  """A new prompt clears last turn's subagents, but one still running in the background stays."""
+
+  @staticmethod
+  def stop(*ids):
+    return dict(fx("Stop"), background_tasks=[
+      {"id": i, "type": "subagent", "status": "running", "description": "x"} for i in ids])
+
+  def test_a_running_one_survives_a_prompt_and_goes_once_finished(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(self.stop(SUB))
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual((self.rec(SUB)["state"], self.rec(SUB)["parent"]), ("spawned", SID))
+    self.fire(self.pre("s1", agent_id=SUB, agent_type="general-purpose"))
+    self.assertEqual(self.rec(SUB)["state"], "running")
+    self.fire(fx("SubagentStop"))
+    self.assertEqual(self.rec(SUB)["state"], "done")
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual(self.rec(SUB)["state"], "gone")
+
+  def test_one_launched_this_turn_is_known_before_any_stop(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(dict(self.post(AGENT, "Agent", {"prompt": "go"}),
+                   tool_response={"isAsync": True, "status": "async_launched", "agentId": SUB}))
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual(self.rec(SUB)["state"], "spawned")
+
+  def test_one_the_last_stop_no_longer_lists_goes(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(self.stop(SUB))
+    self.fire(self.stop())
+    self.assertNotIn("bg_agents", self.rec())
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual(self.rec(SUB)["state"], "gone")
+
+  def test_odd_task_lists_are_ignored(self):
+    self.start()
+    for bad in (None, "x", {"id": SUB}, [None, 5, {"id": 3, "type": "subagent", "status": "running"},
+                                         {"id": SUB, "type": "shell", "status": "running"}]):
+      self.fire(dict(fx("Stop"), background_tasks=bad))
+      self.assertNotIn("bg_agents", self.rec(), bad)
+    self.fire(dict(self.post(AGENT, "Agent"), tool_response="done"))
+    self.assertNotIn("bg_agents", self.rec())
+
+
+class CompactAtTurnStartTest(HookBase):
+  """A turn that starts with a compaction fires UserPromptSubmit and PreCompact(auto) together,
+  then SessionStart(compact) and PostCompact together (captured on 2.1.355). The hooks are
+  async, so either of a pair may be stored first."""
+
+  def rest(self):
+    self.start()
+    self.fire(fx("SubagentStart"))
+    self.fire(BackgroundSubagentTest.stop(SUB))
+
+  def late(self, payload, by):
+    """Fire a hook that took its time `by` seconds before the last stored event."""
+    now = self.now
+    self.now -= by + 1.0
+    self.fire(payload)
+    self.now = now
+
+  def finish(self):
+    self.assertEqual(self.rec()["state"], "running")
+    self.assertEqual(self.rec(SUB)["state"], "spawned")
+    self.fire(fx("Stop"))
+    self.assertEqual(self.rec()["state"], "done")
+
+  def test_the_prompt_is_stored_after_the_compaction_started(self):
+    for order in (("PostCompact", "SessionStart.compact"), ("SessionStart.compact", "PostCompact")):
+      self.rest()
+      self.fire(dict(fx("PreCompact"), trigger="auto"))
+      self.late(fx("UserPromptSubmit"), 0.005)
+      for name in order:
+        self.fire(fx(name))
+      self.finish()
+
+  def test_the_prompt_is_stored_after_a_short_compaction_ended(self):
+    self.rest()
+    for name in ("PreCompact", "PostCompact", "SessionStart.compact"):
+      self.fire(dict(fx(name)))
+    self.late(fx("UserPromptSubmit"), 0.5)
+    self.finish()
+
+  def test_a_prompt_overtaken_by_the_end_of_its_turn_or_by_much_stays_stale(self):
+    self.start()
+    self.fire(fx("Stop"))
+    self.late(fx("UserPromptSubmit"), 0.5)
+    self.assertEqual(self.rec()["state"], "done")
+    self.fire(fx("PreCompact"))
+    self.late(fx("UserPromptSubmit"), hook_claude.LATE_PROMPT + 1)
+    self.assertEqual(self.rec()["tool"], "compacting")
+
+  def test_a_compaction_at_rest_is_not_a_new_session(self):
+    for order in (("PostCompact", "SessionStart.compact"), ("SessionStart.compact", "PostCompact")):
+      self.start()
+      self.fire(fx("Stop"))
+      self.fire(fx("PreCompact"))
+      for name in order:
+        self.fire(fx(name))
+      self.assertEqual(self.rec()["state"], "idle", order)
+
+  def test_a_session_first_seen_at_its_compaction_is_still_added(self):
+    self.fire(fx("SessionStart.compact"))
+    self.assertEqual(self.rec()["state"], "spawned")
+
+
 class PromptJiraTest(HookBase):
   """Jira keys from the first prompt that names one; the prompt text is never stored."""
 

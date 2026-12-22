@@ -28,7 +28,7 @@ When `@onebar_version` is set, swd also publishes tab content per window and one
 | --- | --- |
 | `@onebar_tab_icon` | `hue:face hue:glyph`, for example `purple:<face> warn:<glyph>`: the face in its session's hue, then the lead agent's state glyph in the state's hue (a loop or drift swaps glyph and hue) |
 | `@onebar_tab_icon_plain` | the same with plain glyphs and Greek faces, for narrow and no-Nerd-Font clients |
-| `@onebar_tab_note` | the dim text after the title: `d/t` or the estimate, then `+n` for the other agents |
+| `@onebar_tab_note` | the dim text after the title: `d/t` or, while the run lasts, the estimate, then `+n` for the other agents |
 
 swd never sets `@onebar_tab_text`, so a tool that names tabs keeps the title. The three options are unset on a window with no agents, and on every window when onebar is not loaded. `@swd_win_*` and `@swd_pill_*` are published either way, for hand-written configs. Hues use the shared names (waiting `warn`, error `error`, done `ok`, quiet `muted`, running `blue`, spawned `purple`, idle `fg_faint`, loop `rose`, drift `orange`).
 

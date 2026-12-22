@@ -213,7 +213,7 @@ def _pane_facts(rec, eff):
   measured = render_tmux._measured(rec.get("progress"))
   if measured:
     facts["@swd_progress"] = "%d/%d" % measured
-  est = render_tmux._estimate(rec)
+  est = render_tmux._estimate(rec, eff)
   if est is not None:
     facts["@swd_estimate"] = est
   for opt, key in (("@swd_cwd", "cwd"), ("@swd_label", "label")):

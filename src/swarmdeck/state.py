@@ -1,5 +1,6 @@
 """Agent state machine, urgency roll-ups and reap rules. Pure: no I/O, no clock."""
 import math
+import re
 
 # Most urgent first (spec R1)
 URGENCY = ("waiting", "error", "done", "quiet", "running", "spawned", "idle")
@@ -53,6 +54,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
              "loop_est", "loop_text", "drift", "drift_text")
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.I)
 # A subagent only lifts its parent's state when it needs the user
 _BUBBLE = frozenset(["waiting", "error"])
 
@@ -389,6 +391,12 @@ def reap_reason(rec, pid_alive=None, pane_alive=None, session_ended=False):
   return None
 
 
+def _stray(rec):
+  """A top-level Claude record whose id is not a session id (always a UUID): a subagent that
+  lost its parent. Other sources pick their own ids."""
+  return rec.get("source") == "claude" and not _UUID.match(rec["id"])
+
+
 def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
   """{id: reason} for records to remove.
 
@@ -408,6 +416,8 @@ def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
       pid_alive=(pid in alive) if alive is not None and pid else None,
       pane_alive=False if top["id"] in old_server and pane
       else (pane in live_panes) if live_panes is not None and pane else None)
+    if not reason and _stray(top):
+      reason = "no_session"
     if reason:
       out[top["id"]] = reason
       for s in subs:

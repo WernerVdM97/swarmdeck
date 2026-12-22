@@ -63,7 +63,7 @@ FACT_X = (1, 12, 26, 38)  # the drill-in's four fact columns
 FACT_ROWS = 2
 NEXT_MIN = 8         # room the next action needs beside the progress pill
 EFFORT = {"low": "teal", "medium": "green", "high": "yellow", "xhigh": "pink", "max": "rose"}
-REST = ("done", "idle", "error")  # states with no current roadmap step
+REST = render_tmux.REST
 JUMP_X = 6           # a tap this far into a list row (face, state glyph) jumps to the pane
 AHEAD = 2            # roadmap steps shown after the current one when rows are short
 MAX_FOLLOWUPS = 3
@@ -225,7 +225,7 @@ class Agent(object):
     self.short_title = _str(rec.get("short_title"))
     self.todos = _todos(rec.get("todos"))
     self.measured = render_tmux.measured(rec.get("progress")) or self._todo_count()
-    self.estimate = render_tmux.estimate(rec)
+    self.estimate = render_tmux.estimate(rec, self.st)
     self.loop = _num(rec.get("loop")) or (True if rec.get("loop_est") else None)
     self.drift = bool(rec.get("drift"))
     cache = _dict(_dict(facts.get("cache")).get(self.id))
@@ -503,7 +503,7 @@ def _count(ctx, a, slot):
   if a.measured:
     d, t = a.measured
     txt, col, fl = "%d/%d" % (d, t), "ok" if a.st == "done" else "fg_dim", ""
-  elif a.estimate is not None and a.st not in REST:
+  elif a.estimate is not None:
     txt, col, fl = "%d%%" % a.estimate, "fg_mute", "i"
   else:
     return L()
@@ -692,7 +692,7 @@ def _step_text(k):
 def _progress_pill(ctx, a):
   """The grey progress pill: tasks icon, estimate, measured count; a dim dash until
   anything is known."""
-  est = a.estimate if a.st not in REST else None
+  est = a.estimate
   l = L().add(" " + _gi(ctx, "tasks"), "fg_dim", GREY)
   sp = lambda: "" if l.r[-1][0].endswith(" ") else " "
   if est is not None:

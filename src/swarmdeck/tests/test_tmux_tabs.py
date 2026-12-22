@@ -3,6 +3,7 @@
 Ported from the vault's TabTest. The server never is the default one (see tmuxharness).
 """
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -74,6 +75,24 @@ class TabTest(ServerBase):
     narrow = self.expand("#{E:window-status-format}")
     self.assertNotIn("\U000F0E47", narrow)
     self.assertNotEqual(narrow, "BASE-1-w1")
+
+  def test_the_estimate_reaches_the_screen_as_one_percent_sign(self):
+    self.width(100)
+    self.publish([self.record("w1", "running", estimate=30)])
+    tmux("refresh-client", "-S", "-t", self.cname)
+    self.assertTrue(h.wait_for(lambda: re.search(rb"30%(?!%)", bytes(self.client.buf))))
+    for fmt in ("#{E:window-status-format}", "#{E:window-status-current-format}"):
+      self.assertRegex(self.expand(fmt), r"30%#\[noitalics\]")
+      # a muted copy-mode tab is the same text with its styles stripped
+      self.assertRegex(self.expand(r"#{s/#\[[^]]*\]//:%s}" % fmt), r" 30% ?$")
+
+  def test_a_finished_agents_tab_and_pane_drop_the_estimate(self):
+    self.width(100)
+    for st, shown in (("running", True), ("done", False), ("idle", False)):
+      self.publish([self.record("w1", st, estimate=30)])
+      self.assertEqual("30%" in self.expand("#{E:window-status-format}"), shown, st)
+      pane = tmux("show", "-pv", "-t", self.pane("w1"), "@swd_estimate")[1].strip()
+      self.assertEqual(pane, "30" if shown else "", st)
 
   def test_onebar_options_ride_along_with_the_swd_strings(self):
     tmux("set", "-g", "@onebar_version", "1")

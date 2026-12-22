@@ -182,19 +182,23 @@ class WindowGoldenTest(RenderBase):
     self.assertNotIn("+", re.sub(r"#\[[^]]*\]", "", other))
 
   def test_estimate_is_grey_italic_and_only_without_measured(self):
+    # %%%%: tmux runs strftime over the text twice, which halves it each time
     cur, other = self.parts(self.win([rec("a", estimate=60)]))
-    self.assertIn(X("<fg:muted>#[italics] 60%#[noitalics] #[default]"), other)
+    self.assertIn(X("<fg:muted>#[italics] 60%%%%#[noitalics] #[default]"), other)
     cur, other = self.parts(self.win([rec("a", estimate=60, progress="2/4")]))
     self.assertIn(X("<fg:muted> 2/4 #[default]"), other)
     self.assertNotIn("60%", other)
-    # an errored agent shows no estimate
-    cur, other = self.parts(self.win([rec("a", "error", estimate=60)]))
-    self.assertNotIn("60%", other)
+
+  def test_an_estimate_shows_only_while_the_run_lasts(self):
+    for st in state.URGENCY:
+      shown = st in ("waiting", "quiet", "running", "spawned")
+      for part in self.parts(self.win([rec("a", st, estimate=60)])):
+        self.assertEqual("60%" in part, shown, st)
 
   def test_estimate_with_extra_agent(self):
     recs = [rec("a", estimate=40), rec("b", pane="%2", cwd="/x/notes")]
     cur, other = self.parts(self.win(recs))
-    self.assertIn(X("<fg:muted>#[italics] 40%#[noitalics] +1 #[default]"), other)
+    self.assertIn(X("<fg:muted>#[italics] 40%%%%#[noitalics] +1 #[default]"), other)
 
   def test_progress_shapes(self):
     for p, text in (("3/7", "3/7"), ({"done": 2, "total": 5}, "2/5"), (" 4 / 9 ", "4/9"),
@@ -355,7 +359,9 @@ class OnebarTabTest(RenderBase):
   def test_note_is_measured_or_estimate_plus_the_others_without_styles(self):
     self.assertEqual(self.tab([rec("a", pane="%1", progress="3/7")])[2], "3/7")
     self.assertEqual(self.tab([rec("a", pane="%1", estimate=40)])[2], "40%")
-    self.assertEqual(self.tab([rec("a", "error", pane="%1", estimate=40)])[2], "")
+    for st in ("done", "idle", "error"):
+      self.assertEqual(self.tab([rec("a", st, pane="%1", estimate=40)])[2], "", st)
+    self.assertEqual(self.tab([rec("a", "done", pane="%1", estimate=40, progress="3/7")])[2], "3/7")
     two = [rec("a", pane="%1", progress="1/2"), rec("b", pane="%2")]
     self.assertEqual(self.tab(two)[2], "1/2 +1")
     for text in self.tab([rec("a", pane="%1", estimate=40), rec("b", pane="%2")]):

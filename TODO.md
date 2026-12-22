@@ -4,19 +4,30 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 
 ## Bugs
 
-- [ ] The popup lists far more agents than there are tabs. Seen 17 Dec 2026: 3 tabs (one agent each), 9 rows: 3 sessions, 1 live subagent and 5 stray idle `main` rows (`<repo> ⑂ main`, 2.5 to 2.7h old)
+- [x] The popup lists far more agents than there are tabs. Seen 17 Dec 2026: 3 tabs (one agent each), 9 rows: 3 sessions, 1 live subagent and 5 stray idle `main` rows (`<repo> ⑂ main`, 2.5 to 2.7h old)
   - triage: the strays are finished `requestShape: background` subagents of one session. Their records (`swd ls --json`, `~/.local/state/swarmdeck/agents/a*.json`) have a subagent id (`a` + 16 hex) but no `parent`, `agent_type` or `label`, state `idle`, the parent's pane and pid
   - the normal path is fine: a replayed SessionStart, SubagentStart, SubagentStop and a new prompt on a throwaway `SWD_STATE_DIR` leaves a tombstone with its `parent`. So something creates a parentless record under a subagent id. Most likely a `spawn` (`derive_quiet` turns an unprompted parentless `spawned` into `idle` after `NEW_FOR`, 600 s, `state.py:275`) after the parent's next prompt tombstoned the child (`_end_children`, `hook_claude.py:500`). Not confirmed: which hook event, and whether background agents fire hooks without `agent_id`
   - why they never leave: the reaper (`state.py:381`, `reap_reason`) only drops a record with a `parent` whose parent is gone, and the parent's pid and pane are alive
   - the pill showed 3 agents (correct), so only the popup list is affected; compare `swd dash` with the pill's roll-up
   - next: capture raw hook payloads (event, `session_id`, `agent_id`) while a background agent starts and finishes across a new prompt; fix at the source (ignore or parent the event); add a reaper rule for a parentless record whose id is not a session id; add a test in `src/swarmdeck/tests/`
-- [ ] After compacting, swd does not show the agent in progress, nor its subagent
-- [ ] The tab's progress estimate does not clear once the agent is done. Seen 17 Dec 2026: the idle tab still showed `20` while the popup's progress pill showed `-` and its roadmap had 1 of 5 steps ticked although the answer was finished. Expected: clear it when done, or show the same value in both
-- [ ] The native tab's progress estimate shows `30` instead of `30%`: tmux runs the tab text through `strftime` on each of its two expansions. Fix in `render_tmux.py:126` (`_dim_text`): emit four `%` to tmux, eight in the Python string, `"#[italics] %d%%%%%%%%#[noitalics]" % est` (four checked on a throwaway tmux 3.7b server; one or two still show `30`). Update the estimate tests in `tests/test_render_tmux.py` (`:198`, `:361`) and check the muted copy-mode tabs (`@copy_mute_wcf`, `@copy_mute_wsf`). The onebar path (`@onebar_tab_note`) is checked in tmux-onebar's TODO.md
-- [ ] A finished agent's tab renders reversed under onebar. Not a swarmdeck fault (onebar never sets `window-status-bell-style`, so tmux's `reverse` applies to a tab with a bell flag), but the bell comes from `alert.py` (`alert_bell`). Tracked and diagnosed in tmux-onebar's TODO.md; decide here whether the bell should reach the tab at all
+  - done 22 Dec 2026. The event is `SubagentStop`, not a `spawn`: a prompt tombstoned every subagent, running ones too, the tombstone was purged after 60 s, and the late `SubagentStop` (no parent in it) then made a new top-level `done` record, `idle` once seen. Proven by replaying payloads captured from a real `claude -p` run (2.1.355)
+  - what tombstoned the five on 17 Dec was not your typing but another subagent's hand-back, which arrives as a prompt (`Another Claude session sent a message: <agent-message ...`). Inferred, not captured as a hook payload: applied to that session's transcript it predicts exactly the five stray ids out of eleven subagents
+  - fixed: `SubagentStop` never creates a record, a hand-back carries the run on like a `<task-notification>`, a subagent still running in the background survives a prompt (`bg_agents` on the parent, from `background_tasks` and the Agent tool's reply), and `plan_reap` drops a top-level Claude record whose id is not a UUID (`no_session`)
+- [x] After compacting, swd does not show the agent in progress, nor its subagent
+  - done 22 Dec 2026. A turn that starts with a compaction fires `UserPromptSubmit` and `PreCompact` together, and the hooks are async: when the compaction was stored first the prompt was dropped as stale, so the agent sat at `idle` or `spawned` for the turn and its `Stop` could be ignored (16 of 40 tries with real hook processes started together, 0 of 120 after the fix). The prompt also hid subagents that were still running (see the item above)
+  - also fixed: a compaction at rest (`/compact`, or Claude's idle compaction) could turn the agent into a new session (`spawned`), because `SessionStart` (compact) counted as a spawn
+  - the sighting itself was not recorded, so that this was its cause is inferred. Reopen if it comes back
+- [x] The tab's progress estimate does not clear once the agent is done. Seen 17 Dec 2026: the idle tab still showed `20` while the popup's progress pill showed `-` and its roadmap had 1 of 5 steps ticked although the answer was finished. Expected: clear it when done, or show the same value in both
+  - done 22 Dec 2026: the tab hid it only for `error`, the popup for `done`, `idle` and `error`. Tab, onebar note, `@swd_estimate` and popup now share one rule (`render_tmux.estimate`): no estimate at rest. A measured `d/t` stays
+- [x] The native tab's progress estimate shows `30` instead of `30%`: tmux runs the tab text through `strftime` on each of its two expansions. Fix in `render_tmux.py:126` (`_dim_text`): emit four `%` to tmux, eight in the Python string, `"#[italics] %d%%%%%%%%#[noitalics]" % est` (four checked on a throwaway tmux 3.7b server; one or two still show `30`). Update the estimate tests in `tests/test_render_tmux.py` (`:198`, `:361`) and check the muted copy-mode tabs (`@copy_mute_wcf`, `@copy_mute_wsf`). The onebar path (`@onebar_tab_note`) is checked in tmux-onebar's TODO.md
+  - done 22 Dec 2026, checked on the screen of a client on a throwaway tmux 3.7b server. `@copy_mute_wcf` and `@copy_mute_wsf` no longer exist in the dotfiles or onebar; a tab with its styles stripped, as onebar mutes it, also shows one `%`
+- [x] A finished agent's tab renders reversed under onebar. Not a swarmdeck fault (onebar never sets `window-status-bell-style`, so tmux's `reverse` applies to a tab with a bell flag), but the bell comes from `alert.py` (`alert_bell`). Tracked and diagnosed in tmux-onebar's TODO.md; decide here whether the bell should reach the tab at all
+  - decided 22 Dec 2026: the bell keeps reaching the tab, no change here. The fix is in tmux-onebar
 
 ## Agent lifecycle
 
+- [x] idle agents with pending propts (half written) should show a little notepad edit icon/status? or substatus like idea. I guess it still falls under idle but is now like a type of idle? idk does this make sense? woudl it be worth grouping in a similar way to what we want to do with in progress idle?
+  - dropped 22 Dec 2026
 - [ ] Long-idle agents should sleep after the cache runs cold. Also check the cold-cache icon: is it shown at all?
 - [ ] New state for a parent that has ended its turn but still has live subagents. Seen 17 Dec 2026: `<placeholder-user> skill research` showed `idle` (○) while its "Blind judge, PRs 6-10" subagent was running
   - today the roll-up uses the parent's own state, and subagents only lift it for `waiting` or `error`, and only while the parent is active (`effective_state`, `state.py:332`), so a parent at `done` or `idle` hides working children
@@ -25,7 +36,7 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
   - derived, not stored: the parent's own state stays `done` or `idle`; the roll-up becomes the new state while any child is in `_SUB_LIVE` (`hook_claude.py:49`: `running`, `quiet`) and falls back when the last child ends (a `done` not yet seen must still ring)
   - depends on the stray-subagent bug: orphaned records would keep a parent in this state for ever
 - [ ] Dashboard "reset" key: clear stale records like `swd clear --all` but keep records whose pane and pid are alive and that are not strays, with a confirm. Today only the CLI can clear, and stale records do not recover by themselves (`reap_reason`, `tmuxio._usable` at `tmuxio.py:229`). Seen again 17 Dec 2026: 5 strays at 2.9 to 3.1h, cleared by hand with `swd clear ID`
-  - better than a button alone: auto-recover, reaping a parentless record whose id is not a session id after a short grace period (see the stray-subagent bug)
+  - better than a button alone: auto-recover, reaping a parentless record whose id is not a session id after a short grace period (see the stray-subagent bug). This part is done (22 Dec 2026, no grace period needed); the key is not
 
 ## Headless and background sessions
 
@@ -51,8 +62,8 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 - [ ] Compaction details
 - [ ] Do not change the icon when traversing directories. Scope guess: the face follows the repo (`faces.for_agent`), so a `cd` into another repo swaps it. Confirm what you meant by "model icon"; if it is nocap's model glyph, it moves to nocap's TODO.md
 - [x] Recolour from the 16 hues plus roles: the dashboard still draws with Catppuccin names, so a roles-only palette does not recolour it (review F4, phase 5). Done: swd draws with hue and role names only, and reads the current huemax theme by default
-- [ ] F5: `swd doctor` should report unknown config keys (spec 2.4). Add `jira_projects` to `config.DEFAULTS` first (it is there now, `config.py:59`), then implement and test the check. Not checked whether it is done
-- [ ] NF1: the swd Nerd glyph (U+F0BC9) is also nocap's model glyph, so the optional swd segment looks like a second model pill. Needs a glyph choice from you; touches `glyphs.py`, the tile icon and `swd integration nocap`
+- [x] F5: `swd doctor` should report unknown config keys (spec 2.4). Add `jira_projects` to `config.DEFAULTS` first (it is there now, `config.py:59`), then implement and test the check. Done: `_check_settings` in `cli.py`, tested by `test_unknown_config_keys_warn_with_their_line_numbers` in `tests/test_cli_wiring.py` (checked 22 Dec 2026)
+- [x] NF1: the swd Nerd glyph (U+F0BC9) is also nocap's model glyph, so the optional swd segment looks like a second model pill. Needs a glyph choice from you; touches `glyphs.py`, the tile icon and `swd integration nocap`. Decided 22 Dec 2026: keep both glyphs
 
 ## Checks (do last)
 

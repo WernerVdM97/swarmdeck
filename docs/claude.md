@@ -32,7 +32,8 @@ after the block that counts MCP servers (the payload has no MCP count; leave `--
 
 ## Notes
 
-- A background subagent finishing injects a `<task-notification>` prompt. swd treats it as the same run: the clock, plan and subagents stay, and a run that had finished resumes. Subagent `SessionStart`, `PreCompact` and `PostCompact` events are ignored, so they cannot reset the parent.
+- A background subagent finishing injects a `<task-notification>` prompt, or an `<agent-message>` one when it hands its report back. swd treats both as the same run: the clock, plan and subagents stay, and a run that had finished resumes. Subagent `SessionStart`, `PreCompact` and `PostCompact` events are ignored, so they cannot reset the parent.
+- Claude can compact an idle session (`idleCompaction`) or start a turn with a compaction. The first stays idle; in the second the prompt counts even when its async hook is stored after `PreCompact`.
 - `claude -p` (headless) inherits `$TMUX_PANE` from the pane that started it. swd detects it and records the run as headless, with no pane.
 - The trust dialog in a new project defaults to "No, exit"; no hook runs until you accept.
 - Resuming a session is safe: Claude restores its cost total (checked on 2.1.347), so only new spend counts.

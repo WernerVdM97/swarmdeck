@@ -852,6 +852,17 @@ class ReapTest(unittest.TestCase):
     self.assertEqual(state.plan_reap(recs, alive_pids=None, live_panes=None),
                      {"s": "parent_gone"})
 
+  def test_plan_reap_a_claude_record_without_a_parent_or_a_session_id(self):
+    stray = agent("a5681ff5a3570ab45", "idle", pid=10, pane="%1", source="claude")
+    recs = [stray, agent("d1caab61-a43b-4e55-8e2e-846c604fa6a7", "idle", pid=10, pane="%1", source="claude"),
+            agent("a5681ff5a3570ab46", "running", pid=10, pane="%1", source="claude",
+                  parent="d1caab61-a43b-4e55-8e2e-846c604fa6a7"),
+            agent("my-job", "running", pid=10, pane="%1", source="pulse"),
+            agent("a5681ff5a3570ab47", "running", pid=10, pane="%1")]
+    self.assertEqual(state.plan_reap(recs, alive_pids={10}, live_panes={"%1"}),
+                     {"a5681ff5a3570ab45": "no_session"})
+    self.assertEqual(state.plan_reap([stray]), {"a5681ff5a3570ab45": "no_session"})
+
   def test_subagent_pid_not_checked(self):
     recs = [agent("p", "running", pid=10, pane="%p"),
             agent("s", "running", pid=99, pane="%p", parent="p")]

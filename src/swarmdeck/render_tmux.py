@@ -25,6 +25,10 @@ SESSION_COLOURS = ("purple", "teal", "pink", "sky", "coral", "indigo")
 
 _FRACTION = re.compile(r"^\s*([0-9]{1,9})\s*/\s*([0-9]{1,9})\s*$")
 _URGENT = ("waiting", "error")
+REST = ("done", "idle", "error")  # the run is over: no estimate, no current roadmap step
+# One % on screen: tmux runs the tab through strftime twice (the option, then the
+# conditional's branch) and each pass halves it
+_PCT = "%" * 4
 
 
 def esc(text):
@@ -68,9 +72,11 @@ def measured(progress):
   return min(d, t), t
 
 
-def estimate(rec):
+def estimate(rec, st):
+  """The estimated percentage of an agent in state `st`; None when unknown or at rest (the
+  guess of a finished run says nothing). Tab and dashboard both read it here."""
   v = rec.get("estimate")
-  if not state.finite_number(v):
+  if st in REST or not state.finite_number(v):
     return None
   return int(round(min(100, max(0, v))))
 
@@ -121,9 +127,9 @@ def _dim_text(lead, eff, extra):
   if measured:
     parts += " %d/%d" % measured
   else:
-    est = _estimate(lead)
-    if est is not None and eff != "error":
-      parts += "#[italics] %d%%#[noitalics]" % est
+    est = _estimate(lead, eff)
+    if est is not None:
+      parts += "#[italics] %d%s#[noitalics]" % (est, _PCT)
   if extra:
     parts += " +%d" % extra
   return parts
@@ -258,8 +264,8 @@ def _note(lead, eff, extra):
   if done_total:
     parts.append("%d/%d" % done_total)
   else:
-    est = _estimate(lead)
-    if est is not None and eff != "error":
+    est = _estimate(lead, eff)
+    if est is not None:
       parts.append("%d%%" % est)
   if extra:
     parts.append("+%d" % extra)

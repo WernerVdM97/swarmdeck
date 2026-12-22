@@ -11,7 +11,8 @@ Subagents (observed live on Claude 2.1.340): SubagentStart
 carries only agent_id and agent_type; the subagent's own tool events carry both; its
 description is in the parent's PreToolUse of the Agent tool, which comes just before the
 SubagentStart, so descriptions are queued on the parent and taken first in, first out. A
-subagent's row goes done at SubagentStop and stays until the parent's next prompt.
+subagent's row goes done at SubagentStop and stays until the parent's next prompt; one still
+running in the background then stays on (see _bg_from).
 
 Beyond state, the hook keeps on the record: repo (the git repo, resolved at SessionStart,
 on a cd and at a prompt while unknown; nogit outside one), title (the transcript's last
@@ -21,6 +22,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import signal
 import sys
 import time
@@ -41,6 +43,8 @@ _INPUT_NOTES = frozenset(["elicitation_dialog", "elicitation_url_dialog"])
 _INPUT_DONE = frozenset(["elicitation_response", "elicitation_complete"])
 MAX_STDIN = 16 * 1024 * 1024
 MAX_TASKS = 500
+MAX_BG = 50
+LATE_PROMPT = 1.0  # seconds a prompt may be overtaken by the compaction that starts its turn
 # Hard stop for a hook that hangs (a stuck lock or stdin): Claude would wait on it
 HOOK_TIMEOUT = 10
 # Tool events a subagent also fires, carrying its agent_id
@@ -151,11 +155,22 @@ def _adjust_elicitation_done(rec, ev):
 
 def _adjust_session_start(source):
   def adjust(rec, ev):
-    # a lost PostCompact: the session restarting after the compaction ends it
-    if source == "compact" and rec and rec.get("tool") == "compacting":
-      return dict(ev, event="compact_end")
+    if source == "compact" and rec and rec.get("state") != state.GONE:
+      # the same session goes on, never a new one; it ends a compaction whose PostCompact is
+      # late or lost
+      return dict(ev, event="compact_end") if rec.get("tool") == "compacting" else None
     return ev
   return adjust
+
+
+def _adjust_prompt(rec, ev):
+  """A turn that starts with a compaction fires both hooks at once, and they are async: the
+  compaction may be stored first with the later time. The prompt still counts then, or the
+  agent would show at rest for the whole turn."""
+  if rec and ev["ts"] < rec["ts"] <= ev["ts"] + LATE_PROMPT and (
+      rec.get("state") in ("idle", "spawned") or rec.get("tool") == "compacting"):
+    return dict(ev, ts=rec["ts"])
+  return ev
 
 
 def _sub_live(rec, ev):
@@ -233,9 +248,29 @@ def _pop_pending(sid, ts):
   return d if isinstance(d, str) and d else None
 
 
+_NOT_THE_USERS = re.compile(r"\s*(?:<task-notification>|(?:Another Claude session sent a message:\s*)?"
+                            r"<agent-message\b)")
+
+
 def _synthetic(prompt):
-  """Whether a UserPromptSubmit is Claude's own <task-notification>, not the user's."""
-  return isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>")
+  """Whether a UserPromptSubmit is not the user's: Claude's own <task-notification>, or a
+  message from another agent (a subagent's hand-back)."""
+  return isinstance(prompt, str) and _NOT_THE_USERS.match(prompt) is not None
+
+
+def _bg_from(tasks):
+  """Fields holding the ids of the subagents still running in the background, from the
+  background_tasks of a Stop. They outlive the user's next prompt."""
+  ids = [t["id"] for t in tasks if isinstance(t, dict) and _str(t.get("id"))
+         and t.get("type") == "subagent" and t.get("status") == "running"]
+  return lambda rec: {"bg_agents": ids[:MAX_BG] or None} if ids or rec.get("bg_agents") else {}
+
+
+def _bg_add(agent_id):
+  def fields(rec):
+    ids = [i for i in rec.get("bg_agents") or () if i != agent_id]
+    return {"bg_agents": (ids + [agent_id])[-MAX_BG:]}
+  return fields
 
 
 def _clean_text(v, n):
@@ -382,8 +417,9 @@ def plan(name, p, env, ts):
       path = _str(p.get("transcript_path"))
       if _synthetic(p.get("prompt")):
         # a background agent or shell reporting back: the run goes on, its children stay
-        return [op("prompt", transcript=path, resume_run=True, adjust=_extras(None, cwd, path, "missing"))]
-      ops = [op("prompt", transcript=path, adjust=_extras(None, cwd, path, "missing")),
+        return [op("prompt", transcript=path, resume_run=True,
+                   adjust=_extras(_adjust_prompt, cwd, path, "missing"))]
+      ops = [op("prompt", transcript=path, adjust=_extras(_adjust_prompt, cwd, path, "missing")),
              {"id": sid, "end_children": True}]
       from . import gitinfo
       keys = gitinfo.jira_keys(p.get("prompt"))
@@ -391,7 +427,10 @@ def plan(name, p, env, ts):
         ops.append({"id": sid, "meta": lambda rec: None if rec.get("prompt_jira") else {"prompt_jira": keys}})
       return ops
     if name == "Stop":
-      return [op("done", adjust=_extras(None, None, _str(p.get("transcript_path"))))]
+      ops = [op("done", adjust=_extras(None, None, _str(p.get("transcript_path"))))]
+      if isinstance(p.get("background_tasks"), list):
+        ops.append({"id": sid, "meta": _bg_from(p["background_tasks"])})
+      return ops
     return [op(_SIMPLE[name])]
   if name == "PreToolUse":
     if tool == QUESTION_TOOL:
@@ -414,6 +453,10 @@ def plan(name, p, env, ts):
       if isinstance(task_id, (str, int)) and not isinstance(task_id, bool):
         ops.append({"id": sid, "meta": _task_todo("updated", str(task_id), _clean_text(ti.get("subject"), 80),
                                                  ti.get("status"))})
+    elif name == "PostToolUse" and tool in AGENT_TOOLS and isinstance(p.get("tool_response"), dict):
+      launched = p["tool_response"]
+      if launched.get("isAsync") is True and _str(launched.get("agentId")):
+        ops.append({"id": sid, "meta": _bg_add(launched["agentId"])})
     return ops
   if name == "Notification":
     if p.get("notification_type") in _INPUT_NOTES:
@@ -429,9 +472,10 @@ def plan(name, p, env, ts):
                  label_from=sid)]
   if name == "SubagentStop":
     # internal helper agents stop without ever starting and have no type; a real one stays
-    # listed, finished, until the parent's next prompt
+    # listed, finished, until the parent's next prompt. It carries no parent, so it never
+    # creates a record: that would be a stray top-level row
     aid = _str(p.get("agent_id"))
-    return [op("done", agent_id=aid)] if aid and _str(p.get("agent_type")) else []
+    return [op("done", agent_id=aid, adjust=_existing)] if aid and _str(p.get("agent_type")) else []
   if name in ("TaskCreated", "TaskCompleted"):
     task_id = p.get("task_id")
     task_id = str(task_id) if isinstance(task_id, (str, int)) and not isinstance(task_id, bool) \
@@ -498,12 +542,14 @@ def _apply_meta(op):
 
 
 def _end_children(parent_id, ts):
-  """End the parent's subagents (a new prompt: last turn's rows go). Never raises."""
+  """End the parent's subagents (a new prompt: last turn's rows go), except those still
+  running in the background. Never raises."""
   changed = False
   try:
+    running = (store.load(parent_id) or {}).get("bg_agents") or ()
     for r in store.load_all():
       if isinstance(r, dict) and r.get("parent") == parent_id and r.get("state") != state.GONE \
-          and isinstance(r.get("id"), str):
+          and isinstance(r.get("id"), str) and not (r["id"] in running and r["state"] in _ACTIVE):
         changed = _apply_state({"id": r["id"], "ev": {"id": r["id"], "event": "end", "ts": ts}}) or changed
   except Exception:
     pass
