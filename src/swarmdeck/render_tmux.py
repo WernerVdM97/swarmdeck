@@ -84,13 +84,6 @@ def estimate(rec, st):
 _measured, _estimate = measured, estimate
 
 
-def _repo(rec):
-  """The git repo the hooks resolved; None outside a repo or before it is resolved (never
-  the folder name: a saved face belongs to a repo, and folders would use up the pool)."""
-  repo = rec.get("repo")
-  return repo if isinstance(repo, str) and repo else None
-
-
 def _descendants(agent_id, kids):
   out, seen, stack = [], {agent_id}, [agent_id]
   while stack:
@@ -177,7 +170,7 @@ def window_strings(records, tier, name_fmt=NAME_FMT):
   if not agents:
     return ""
   lead, eff = min(agents, key=_lead_key)
-  face = esc(faces.for_agent(_repo(lead), lead["id"], tier))
+  face = esc(faces.of(lead, tier))
   face_col = session_colour(lead["id"])
   glyph, glyph_col = _state_glyph(lead, eff, tier)
   name = name_fmt if tier == glyphs.NERD else "#{=%d:%s}" % (NARROW_NAME, name_fmt)
@@ -289,6 +282,5 @@ def onebar_tab(records):
   icons = []
   for tier in (glyphs.NERD, glyphs.PLAIN):
     glyph, col = _state_glyph(lead, eff, tier)
-    icons.append("%s:%s %s:%s" % (face_hue, faces.for_agent(_repo(lead), lead["id"], tier),
-                                  col, glyph))
+    icons.append("%s:%s %s:%s" % (face_hue, faces.of(lead, tier), col, glyph))
   return icons[0], icons[1], _note(lead, eff, len(agents) - 1)

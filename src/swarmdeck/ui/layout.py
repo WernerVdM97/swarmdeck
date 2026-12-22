@@ -216,10 +216,7 @@ class Agent(object):
     folder = os.path.basename(cwd.rstrip("/")) if cwd and cwd.strip("/") else None
     facts_git = _dict(facts.get("git"))
     git = _dict(facts_git.get(self.id))
-    # the face follows the git repo; outside one, or before it is resolved, the agent gets a
-    # free face (never the folder name, which would be saved and use up the pool)
-    self.face_key = _str(rec.get("repo")) or _str(git.get("repo"))
-    self.repo = self.face_key or folder
+    self.repo = _str(rec.get("repo")) or _str(git.get("repo")) or folder
     self.wt = _str(git.get("worktree")) or _str(rec.get("worktree"))
     self.br = _str(git.get("branch")) or _str(rec.get("branch"))
     self.title = _str(rec.get("label")) or _str(rec.get("title")) or self.wt or self.br or self.repo or self.id
@@ -472,7 +469,7 @@ def _portrait(ctx, a):
   fg = render_tmux.session_colour(a.id)
   if a.st in ("quiet", "idle"):
     fg = _mix(fg, GROUND, 0.45)
-  return L().add(faces.for_agent(a.face_key, a.id, ctx.tier), fg, None, "b")
+  return L().add(faces.of(a.rec, ctx.tier), fg, None, "b")
 
 
 def _git_line(ctx, a):

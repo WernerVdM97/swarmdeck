@@ -382,6 +382,11 @@ class LazyImportTest(unittest.TestCase):
   HEAVY = ("swarmdeck.ui", "swarmdeck.ui.app", "swarmdeck.stats", "swarmdeck.estimator", "swarmdeck.statusfeed", "swarmdeck.gitinfo",
            "swarmdeck.faces")
 
+  def setUp(self):
+    # an agent's first event fixes its face, and that alone needs git and the faces
+    self.loaded(["hook", "claude", "SessionStart"], json.dumps(fx("SessionStart")))
+    self.loaded(["emit", "--id", "x", "--event", "spawn"], "")
+
   def loaded(self, argv, stdin):
     code = ("import sys, json\nsys.path.insert(0, %r)\nfrom swarmdeck import cli\n"
             "cli.main(%r)\nprint(json.dumps(sorted(m for m in sys.modules if m.startswith('swarmdeck'))))"

@@ -57,7 +57,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
-                       "drift", "drift_text", "resume_run"])
+                       "drift", "drift_text", "resume_run", "home", "face"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",

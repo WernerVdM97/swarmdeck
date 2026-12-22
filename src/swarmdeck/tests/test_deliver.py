@@ -34,6 +34,7 @@ HAVE_TMUX = shutil.which("tmux") is not None
 ENV_KEYS = ("SWD_TMUX_SOCKET", "TMUX", "TMUX_PANE", "SWD_STATE_DIR", "XDG_STATE_HOME",
             "SWD_PALETTE", "SWD_CONFIG", "PATH")
 REPO = os.path.basename(fx("SessionStart")["cwd"].rstrip("/"))
+HOME = os.path.realpath(fx("SessionStart")["cwd"])  # no git repo: the face is picked from the path
 
 _OSC = re.compile(rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
@@ -200,7 +201,7 @@ class Base(unittest.TestCase):
     return store.load(SID)
 
   def text(self, st="waiting"):
-    face = faces.greek(REPO)
+    face = faces.pick(HOME)["greek"]
     a = alert.Alert(SID, st, REPO, None, self.pane, 0.0, None, {})
     return alert.message(a, face)
 

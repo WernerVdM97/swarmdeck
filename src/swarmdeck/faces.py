@@ -1,11 +1,11 @@
 """One face per repo: a species on the Nerd tier, a Greek letter on the plain tier.
 
 Both are assigned the first time a repo is seen and kept in <state root>/faces.json,
-so a repo never changes face. A session outside any git repo gets a face no repo holds
-(`for_agent` with no repo), picked from its id and never saved. Reads and writes happen
-under a lock so concurrent hooks cannot hand the same face to two repos. Nothing here
-raises on a state root that cannot be written: the face is picked in memory and simply
-not saved.
+so a repo never changes face. A folder outside any git repo gets a face no repo holds
+(`pick`), kept on the agent's record (see home.py) and not here. `of` gives an agent's face
+to every surface. Reads and writes happen under a lock so concurrent hooks cannot hand the
+same face to two repos. Nothing here raises on a state root that cannot be written: the face
+is picked in memory and simply not saved.
 """
 import fcntl
 import json
@@ -179,22 +179,52 @@ def face(repo, tier):
   return greek(repo)
 
 
+def _free(order, taken, n):
+  """Item n of order, or the next one not taken; item n itself once all are."""
+  n %= len(order)
+  ring = list(order[n:]) + list(order[:n])
+  return next((item for item in ring if item not in taken), ring[0])
+
+
+def pick(key):
+  """{"species", "greek"} no repo holds yet, for a key (a folder outside git, or an agent id).
+  The same for a key unless a repo takes it, so the caller keeps it. Nothing is saved."""
+  data = _read()
+  n = zlib.crc32(str(key).encode("utf-8", "surrogatepass"))
+  return {"species": _free(_POOL, set(data["species"].values()), n),
+          "greek": _free(glyphs.GREEK, set(data["greek"].values()), n)}
+
+
+def _drawn(picked, tier):
+  return _SPECIES[picked["species"]] if tier == glyphs.NERD else picked["greek"]
+
+
 def free_face(agent_id, tier):
-  """A face no repo holds yet, the same for an agent id while the allocations stand; any
-  face once every one is taken. Nothing is saved."""
+  """A face no repo holds yet, for an agent whose record has none."""
   if tier not in glyphs.TIERS:
     raise ValueError("unknown tier %r" % (tier,))
-  data = _read()
-  n = zlib.crc32(str(agent_id).encode("utf-8"))
-  if tier == glyphs.NERD:
-    taken = set(data["species"].values())
-    free = [name for name in _POOL if name not in taken] or _POOL
-    return _SPECIES[free[n % len(free)]]
-  taken = set(data["greek"].values())
-  free = [g for g in glyphs.GREEK if g not in taken] or list(glyphs.GREEK)
-  return free[n % len(free)]
+  return _drawn(pick(agent_id), tier)
 
 
 def for_agent(repo, agent_id, tier):
   """The repo's face, or a free one for an agent outside any repo."""
   return face(repo, tier) if repo else free_face(agent_id, tier)
+
+
+def pinned(pin, tier):
+  """The face a record's `face` field stands for, or None when it holds none we know."""
+  if not isinstance(pin, dict):
+    return None
+  repo = pin.get("repo")
+  if isinstance(repo, str) and repo:
+    return face(repo, tier)
+  if pin.get("species") in _POOL and pin.get("greek") in glyphs.GREEK:
+    return _drawn(pin, tier)
+  return None
+
+
+def of(rec, tier):
+  """The face of an agent's record: the one fixed at its first event (home.py). A record from
+  before that follows its repo until its next event."""
+  repo = rec.get("repo")
+  return pinned(rec.get("face"), tier) or for_agent(repo if isinstance(repo, str) else None, rec["id"], tier)

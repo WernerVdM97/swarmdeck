@@ -1,5 +1,5 @@
 import atexit, os, shutil, tempfile
-for _k in ("TMUX", "TMUX_PANE", "SWD_TMUX_SOCKET", "SWD_PALETTE"):
+for _k in ("TMUX", "TMUX_PANE", "SWD_TMUX_SOCKET", "SWD_PALETTE", "CLAUDE_PROJECT_DIR"):
   os.environ.pop(_k, None)
 # Nothing in the suite may touch the real home: HOME and every XDG folder point at a
 # temporary root for the whole run (test_isolation pins it). swd moves old paths on first

@@ -11,7 +11,7 @@ import os
 import sys
 import time
 
-from . import alert, config, state, store
+from . import alert, config, home, state, store
 
 EVENTS = frozenset(["spawn", "prompt", "tool_start", "tool_end", "compact", "compact_end",
                     "wait", "done", "error", "interrupt", "seen", "end"])
@@ -367,7 +367,9 @@ def apply(ev, box=None):
       # stamped under the lock so it is never older than what is stored
       e = dict(ev, ts=max(time.time(), rec["ts"] if rec else 0))
     seen["status"], new = state.apply_event(rec, e)
-    return new
+    if new is rec or e["event"] == "seen":  # the user's doing: it says nothing about the agent
+      return new
+    return home.pin(new, first=(rec or {}).get("cwd"))
 
   store.update(ev["id"], fn if box is None else stage_alert(fn, box))
   return seen["status"] if seen.get("status") in ("applied", "gone") else None

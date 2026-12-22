@@ -40,7 +40,7 @@ Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from
 | `pane` | string | the tmux pane id (`%3`) the agent runs in |
 | `window` | string | the tmux window id, when known |
 | `pid` | integer | the agent process, never the adapter's shell |
-| `cwd` | string | the working directory; swd resolves the git repo from it |
+| `cwd` | string | the working directory; swd resolves the git repo from it. The first one an agent sends fixes its face for life, so send the folder it was started in with `spawn` |
 | `source` | string | the harness's lowercase name, the same as its `integrations/<harness>/` folder (`claude`); swd gates harness-specific work on it |
 | `headless` | boolean | no interactive UI: counted but not shown as a pane |
 | `parent` | string | the parent agent's `id`, for a subagent |

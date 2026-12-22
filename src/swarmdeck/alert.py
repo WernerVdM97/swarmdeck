@@ -25,7 +25,8 @@ OSC_MAX = 200
 SOFT_MS = 3000
 ELLIPSIS = "\u2026"
 
-Alert = namedtuple("Alert", "id state repo label pane since duration marker")
+# pin: the record's `face` field, None for an agent that has none yet
+Alert = namedtuple("Alert", "id state repo label pane since duration marker pin", defaults=(None,))
 
 # alert state -> toggle key
 _TOGGLE = {"waiting": "alert_waiting", "done": "alert_done",
@@ -94,7 +95,7 @@ def _decide(old, new, s, now, due, lifts):
   if st == "done" and (dur is None or dur <= s.get_float("alert_done_min")):
     return None
   label = new.get("label") if isinstance(new.get("label"), str) else None
-  return Alert(new.get("id"), st, _repo(new), label, pane, float(since), dur, marker)
+  return Alert(new.get("id"), st, _repo(new), label, pane, float(since), dur, marker, new.get("face"))
 
 
 def next_marker(new_rec, alert=None):

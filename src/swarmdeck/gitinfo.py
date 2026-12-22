@@ -125,26 +125,49 @@ def _repo_name(common, top, linked):
   return os.path.basename(top) if not linked else os.path.basename(common)
 
 
-def _witness(cwd):
-  """Resolved path of the `.git` entry governing cwd, or None."""
+def _governing(cwd):
+  """(folder, resolved path) of the `.git` entry governing cwd, or (None, None)."""
   d = os.path.realpath(cwd)
   while True:
     g = os.path.join(d, ".git")
     try:
       if os.path.isdir(g):
-        return os.path.realpath(g)
+        return d, os.path.realpath(g)
       if os.path.isfile(g):
         with open(g, "rb") as f:
           line = f.readline(4096)
         if line.startswith(b"gitdir:"):
-          return os.path.realpath(
+          return d, os.path.realpath(
             os.path.join(d, os.fsdecode(line[7:].strip())))
     except OSError:
       pass
     parent = os.path.dirname(d)
     if parent == d:
-      return None
+      return None, None
     d = parent
+
+
+def _witness(cwd):
+  return _governing(cwd)[1]
+
+
+def repo_name(cwd):
+  """The repo of cwd, for a caller that asks once and keeps the answer: when git itself fails
+  (a timeout, not installed, an owner it distrusts) the name is read from the files."""
+  return facts(cwd)["repo"] or _name_on_disk(cwd)
+
+
+def _name_on_disk(cwd):
+  top, git_dir = _governing(cwd)
+  if top is None or _read_head(git_dir) is None:
+    return None
+  common = git_dir
+  try:
+    with open(os.path.join(git_dir, "commondir"), "r", encoding="utf-8") as f:
+      common = os.path.normpath(os.path.join(git_dir, f.read(4096).strip()))
+  except (OSError, ValueError):
+    pass
+  return _repo_name(common, top, common != git_dir)
 
 
 def _env():

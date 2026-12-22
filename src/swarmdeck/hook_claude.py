@@ -17,7 +17,8 @@ shows as `delegating` (state.effective_state), so a killed one must not count: s
 
 Beyond state, the hook keeps on the record: repo (the git repo, resolved at SessionStart,
 on a cd and at a prompt while unknown; nogit outside one), title (the transcript's last
-custom or ai title, at a prompt and at Stop), todos (the agent's own task list).
+custom or ai title, at a prompt and at Stop), todos (the agent's own task list), home and face
+(the folder Claude was started in, $CLAUDE_PROJECT_DIR, and the face it fixes: see home.py).
 """
 import hashlib
 import json
@@ -28,7 +29,7 @@ import signal
 import sys
 import time
 
-from . import emit, state, store
+from . import emit, home, state, store
 
 QUESTION_TOOL = "AskUserQuestion"
 AGENT_TOOLS = frozenset(["Agent", "Task"])
@@ -529,8 +530,9 @@ def plan(name, p, env, ts):
   return []
 
 
-def _apply_state(op, alerts=None):
+def _apply_state(op, alerts=None, launch=None):
   """Apply a state op; `alerts` (a dict) collects alerts that fell due, see emit.stage_alert.
+  launch: the folder Claude was started in, for home.pin.
   op["also"](rec) -> fields to store in the same write, even when the event is ignored.
   op["lifts"]: the parent whose rest makes a subagent's wait ring; an active one rang itself."""
   box = {}
@@ -558,7 +560,7 @@ def _apply_state(op, alerts=None):
     if fields:
       box["changed"] = True
       new = _merged(new, fields)
-    return new
+    return new if new is rec else home.pin(new, launch, (rec or {}).get("cwd"))
 
   store.update(op["id"], fn if alerts is None else emit.stage_alert(fn, alerts, lifts))
   return box.get("changed", False)
@@ -575,7 +577,7 @@ def _merged(rec, fields):
   return r
 
 
-def _apply_meta(op):
+def _apply_meta(op, launch=None):
   """Field updates; a None value removes the field. Never creates or revives a record, and
   leaves state and ts alone."""
   box = {}
@@ -587,7 +589,7 @@ def _apply_meta(op):
     if not fields:
       return rec
     box["changed"] = True
-    return _merged(rec, fields)
+    return home.pin(_merged(rec, fields), launch, rec.get("cwd"))
 
   store.update(op["id"], fn)
   return box.get("changed", False)
@@ -744,6 +746,7 @@ def _run(argv, stdin, environ, ts):
     changed = False
     alerts = {}
     sid = _str(payload.get("session_id")) or _str(env.get("CLAUDE_CODE_SESSION_ID"))
+    launch = _str(env.get("CLAUDE_PROJECT_DIR"))
     ops = plan(argv[1], payload, env, ts)
     if argv[1] in _RUN_ENDS and not _str(payload.get("agent_id")) and ops and "ev" in ops[0]:
       ops[0]["flush"] = True
@@ -759,7 +762,7 @@ def _run(argv, stdin, environ, ts):
           desc = _pop_pending(op["label_from"], ts)
           if desc:
             op["ev"]["label"] = desc
-        changed = (_apply_meta(op) if "meta" in op else _apply_state(op, alerts)) or changed
+        changed = (_apply_meta(op, launch) if "meta" in op else _apply_state(op, alerts, launch)) or changed
     finally:
       # the alert first: it is what the user is waiting for; the publish can follow. In a
       # finally so a later op's exception cannot drop alerts whose markers are already stored

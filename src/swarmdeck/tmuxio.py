@@ -452,6 +452,19 @@ def _face(repo, persist=True):
     return ""
 
 
+def alert_face(alert, persist=True):
+  """The Greek face in an alert: the agent's own, else its repo's."""
+  if alert.pin:
+    try:
+      from swarmdeck import faces
+      face = faces.pinned(alert.pin, "plain")
+      if face:
+        return face
+    except Exception:
+      pass
+  return _face(alert.repo, persist)
+
+
 def _action_name(data):
   return "bell" if data == alert_mod.bell() else "banner"
 
@@ -515,7 +528,7 @@ def deliver(alert, settings, looking=None, deadline=None, persist_face=True,
                client_tty=client["tty"] if cross else None,
                client_session=client["session"] if client else None)
     acts = alert_mod.plan(alert, settings, looking or control, res["termname"],
-                          _face(alert.repo, persist_face), res["client"], res["client_tty"])
+                          alert_face(alert, persist_face), res["client"], res["client_tty"])
     revoke = enable = False
     if (any(a["op"] == "tty" and a["data"] != alert_mod.bell() for a in acts)
         and ctx["passthrough"] != "all"):
