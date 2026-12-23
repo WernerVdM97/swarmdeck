@@ -6,11 +6,12 @@ while the pane's claude stays on as its viewer.
 """
 import json
 import os
+import subprocess
 import time
 import unittest
 from unittest import mock
 
-from swarmdeck import bg_claude, cli, emit, state, store, tmuxio
+from swarmdeck import bg_claude, cli, emit, harness, state, store, tmuxio
 from swarmdeck.tests.test_hook_claude import ENV, FIXTURES, SID, HookBase, doc_payload, fx
 from swarmdeck.tests.tmuxharness import ServerBase, cleanup, tmux, wait_for
 
@@ -299,7 +300,7 @@ class AttachTest(BgBase):
                  "job_dir": os.path.join(self.config, "jobs", "54d47e0c")}
     self.help = (0, "Usage: claude attach <id|name>\n")
     for p in (mock.patch.object(bg_claude.shutil, "which", lambda n: "/opt/bin/claude"),
-              mock.patch.dict(os.environ, {"TMUX": SOCK + ",73000,4"})):
+              mock.patch.dict(os.environ, {"TMUX": SOCK + ",73000,4", "SWD_CLAUDE": ""})):
       p.start()
       self.addCleanup(p.stop)
 
@@ -342,6 +343,121 @@ class AttachTest(BgBase):
     with mock.patch.dict(os.environ):
       del os.environ["TMUX"]
       self.assertFalse(bg_claude.attach(self.rec_, run=self.run))
+
+
+class ClaudeBase(BgBase):
+  """`claude` itself, replaced by `self.replies`: {first argument: (exit code, output)}."""
+
+  def setUp(self):
+    super().setUp()
+    self.calls, self.replies = [], {}
+    for p in (mock.patch.object(bg_claude.shutil, "which", lambda n: "/opt/bin/claude"),
+              mock.patch.dict(os.environ, {"SWD_CLAUDE": "", "HOME": self.tmp})):
+      p.start()
+      self.addCleanup(p.stop)
+
+  def claude(self, argv, **kw):
+    self.assertIs(kw["stdin"], subprocess.DEVNULL)
+    self.assertTrue(kw["timeout"])
+    self.calls.append((argv, kw))
+    reply = self.replies[argv[-1] if argv[-1] == "--help" else argv[1]]
+    if isinstance(reply, Exception):
+      raise reply
+    out = reply[1] if kw.get("universal_newlines") else reply[1].encode()
+    return mock.Mock(returncode=reply[0], stdout=out)
+
+
+class ListTest(ClaudeBase):
+  # the shape `claude agents --json --all` printed on 2.1.357
+  EXITED = {"id": "54d47e0c", "cwd": "/home/u/repo", "kind": "background", "startedAt": 1700000000000,
+            "sessionId": BG, "name": "Fix the import", "state": "done"}
+
+  def listed(self, *items):
+    self.replies = {"agents": (0, json.dumps(list(items)))}
+    return bg_claude.sessions(run=self.claude)
+
+  def test_background_sessions_running_and_exited(self):
+    got = self.listed(self.EXITED, dict(self.EXITED, id="219bdf8a", sessionId=FORK, pid=7, status="busy"),
+                      {"pid": 8, "cwd": "/x", "kind": "interactive", "startedAt": 1, "sessionId": OLD, "name": "n"})
+    folder = os.path.join(self.config, "jobs", "54d47e0c")
+    self.assertEqual(got[0], (BG, "54d47e0c", False, "Fix the import", "/home/u/repo", 1700000000.0, {"job_dir": folder}))
+    self.assertEqual([(s.bg, s.alive) for s in got], [("54d47e0c", False), ("219bdf8a", True)])
+    self.assertEqual(self.calls[0][0], ["/opt/bin/claude", "agents", "--json", "--all"])
+
+  def test_its_age_is_that_of_its_last_change(self):
+    self.job(BG)
+    os.utime(os.path.join(self.config, "jobs", BG[:8], "state.json"), (1700000500, 1700000500))
+    self.assertEqual(self.listed(self.EXITED)[0].since, 1700000500)
+
+  def test_another_config_folder(self):
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/cfg"}):
+      self.assertEqual(self.listed(self.EXITED)[0].fields, {"job_dir": "/cfg/jobs/54d47e0c"})
+
+  def test_junk_entries_are_left_out(self):
+    bad = [dict(self.EXITED, id=v) for v in (None, "", 7, "../x", "--help")] + [dict(self.EXITED, sessionId=None), 3, None]
+    self.assertEqual(self.listed(*bad), [])
+    (s,) = self.listed({"id": "a1", "kind": "background", "sessionId": BG, "name": 3, "startedAt": "x"})
+    self.assertEqual(s[2:6], (False, None, None, 0))
+
+  def test_a_claude_that_cannot_say(self):
+    for reply in ((1, "[]"), (0, "not json"), (0, "{}"), OSError("gone"), subprocess.TimeoutExpired("claude", 1)):
+      self.replies = {"agents": reply}
+      self.assertIsNone(bg_claude.sessions(run=self.claude), reply)
+    with mock.patch.object(bg_claude.shutil, "which", lambda n: None):
+      self.assertIsNone(bg_claude.sessions(run=self.claude))
+
+  def test_the_suite_never_asks_the_real_one(self):
+    os.environ["SWD_CLAUDE"] = os.environ["SWD_GH"]
+    self.assertIsNone(harness.of({"source": "claude"}).sessions())
+
+
+class StopTest(ClaudeBase):
+  def setUp(self):
+    super().setUp()
+    self.rec_ = {"id": BG, "source": "claude", "bg": "54d47e0c", "job_dir": "/cfg/jobs/54d47e0c"}
+    self.replies = {"--help": (0, "Usage: claude stop <id>\n"), "stop": (0, "stopped\n")}
+
+  def stop(self, **kw):
+    self.calls = []
+    return bg_claude.stop(dict(self.rec_, **kw), run=self.claude)
+
+  def test_it_runs_claude_stop_and_nothing_else(self):
+    self.assertEqual(self.stop(), (True, ""))
+    self.assertEqual([c[0] for c in self.calls],
+                     [["/opt/bin/claude", "stop", "--help"], ["/opt/bin/claude", "stop", "54d47e0c"]])
+    self.assertEqual(self.calls[1][1]["env"]["CLAUDE_CONFIG_DIR"], "/cfg")
+
+  def test_a_session_of_the_default_folder_gets_no_other_one(self):
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/elsewhere"}):
+      self.stop(job_dir=os.path.join(self.config, "jobs", "54d47e0c"))
+      self.assertNotIn("CLAUDE_CONFIG_DIR", self.calls[1][1]["env"])
+      self.stop(job_dir=None)
+      self.assertEqual(self.calls[1][1]["env"]["CLAUDE_CONFIG_DIR"], "/elsewhere")
+
+  def test_a_claude_without_stop_is_never_given_the_id_as_a_prompt(self):
+    for reply in ((0, "Usage: claude [options] [command] [prompt]\n"), (1, "Usage: claude stop <id>")):
+      self.replies["--help"] = reply
+      ok, why = self.stop()
+      self.assertEqual((ok, len(self.calls)), (False, 1))
+      self.assertIn("no stop command", why)
+
+  def test_a_failure_gives_its_first_line(self):
+    for reply, want in (((1, "\n  No such session\nmore\n"), "No such session"), ((3, ""), "claude stop failed (3)"),
+                        (subprocess.TimeoutExpired("claude", 1), "claude stop did not answer"), (OSError("gone"), "gone")):
+      self.replies["stop"] = reply
+      self.assertEqual(self.stop(), (False, want))
+
+  def test_only_a_running_background_session_of_claude(self):
+    for kw in ({"source": "pi"}, {"bg": None}, {"bg": "--help"}, {"bg": 7}, {"parent": "p"}, {"exited": True}):
+      self.assertFalse(bg_claude.can_stop(dict(self.rec_, **kw)), kw)
+      self.assertFalse(self.stop(**kw)[0])
+      self.assertEqual(self.calls, [])
+    self.assertTrue(bg_claude.can_stop(self.rec_))
+
+  def test_the_adapter_hands_it_on(self):
+    with mock.patch.object(bg_claude, "stop", return_value=(True, "")) as stop:
+      self.assertEqual(harness.of(self.rec_).stop(self.rec_), (True, ""))
+    stop.assert_called_once_with(self.rec_)
 
 
 class PublishTest(BgBase):

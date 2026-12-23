@@ -40,7 +40,7 @@ import subprocess
 import sys
 import time
 
-from swarmdeck import config, gitinfo, ledger, state, statusfeed, store, tabname, tmuxio
+from swarmdeck import config, gitinfo, harness, ledger, state, statusfeed, store, tabname, tmuxio
 from swarmdeck.ui import glyphs, layout
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
@@ -249,8 +249,7 @@ def jump(rec, run=subprocess.run, popup=False):
     return False
   if not rec.get("bg"):
     return False
-  from swarmdeck import bg_claude
-  return bg_claude.attach(rec, popup=popup)
+  return harness.of(rec).attach(rec, popup=popup)
 
 
 def client_width():

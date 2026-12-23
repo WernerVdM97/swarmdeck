@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import cli, emit, integration, render_tmux, rollup, shown, state, statusfeed, store, tmuxio
+from swarmdeck import cli, emit, integration, render_tmux, rollup, shown, state, statusfeed, store
 from swarmdeck.ui import glyphs, layout
 
 from . import tmuxharness as h

@@ -69,6 +69,20 @@ Exit codes: `0` done, including events that were stale or ignored; `1` an intern
 9. Send `wait` when the agent needs the user, with the tool and its id so the matching `tool_end` resumes it, and `kind`. Send `done` when the run finishes and `error` when it fails. Send `interrupt` for a user interrupt when the harness reports one.
 10. One-time work belongs in `spawn`, not in every event: `cwd` and `source` are cheap, but resolving anything costly (git, a transcript) is swd's job.
 
+## Beyond events
+
+Events are enough for a harness to show up. What swd wants to ask it is in `src/swarmdeck/harness.py`: a `Harness` with defaults that mean "it cannot", so override only what your harness can do.
+
+| Method | Answers |
+| --- | --- |
+| `sessions()` | its background sessions, running and exited, as `Session` tuples; `None` when it cannot say. The dashboard lists the exited ones |
+| `can_stop(rec)`, `stop(rec)` | whether a background session can be stopped, and doing it with the harness's own command: `(went well, why not)` |
+| `stop_note` | one line for the question that comes first: what becomes of a stopped session |
+| `attach(rec, popup)` | show a background session in a new tmux window |
+| `processes()`, `left(...)`, `settle(...)` | the tick's part: which agents have left their pane, and which pane shows a background session |
+
+`sessions` and `stop` run in a thread and may take seconds; `can_stop` runs on a key press. Put the adapter in `src/swarmdeck/harness_<harness>.py` as `ADAPTER` and list it in `ADAPTERS` under its `source`. The UI, the tick and the CLI never name a harness for any of this; `tests/test_harness.py` holds them to it with a made-up second one.
+
 ## Layout of an adapter
 
 ```
@@ -83,7 +97,7 @@ src/swarmdeck/tests/
 
 `integrations/<harness>/` holds only the harness's own files and a README. The replay tests stay under `src/swarmdeck/tests/` so one suite command runs everything. For Claude that is the plugin in `integrations/claude/` (`hooks/hooks.json`, `.claude-plugin/plugin.json`), with `fixtures/claude/` and `test_hook_claude.py`: one JSON payload per hook event, fed to the adapter with a fake clock and a temporary state directory, then the stored record and the tmux options are asserted. Do the same for a new harness: record real payloads once, strip anything personal, and replay them in tests that run without the harness installed.
 
-Adapters live in this repository so one change can update the event API and every adapter together. The event core (`emit.py`, `state.py`, `store.py`) never knows a harness: no names, versions or fixtures. Harness-specific code lives in modules named for the harness (`hook_claude.py`, `setup_claude.py`) or is gated on `source` (the Claude statusline feed in `statusfeed.py`, the `claude -p` estimator calls in `estimator.py`, the wiring in `cli.py`).
+Adapters live in this repository so one change can update the event API and every adapter together. The event core (`emit.py`, `state.py`, `store.py`) never knows a harness: no names, versions or fixtures. Harness-specific code lives in modules named for the harness (`hook_claude.py`, `setup_claude.py`, `bg_claude.py`, `harness_claude.py`) or is gated on `source` (the Claude statusline feed in `statusfeed.py`, the `claude -p` estimator calls in `estimator.py`, the wiring in `cli.py`).
 
 ## Compatibility
 
@@ -97,3 +111,4 @@ Events and fields are stable within a major version and may be added in minor on
 4. Wrap every call: silent, async (except `end`), guarded by `command -v swd`.
 5. Run `swd doctor` and add a check for the new wiring if it can be detected.
 6. Add a row to the integrations table in the README.
+7. If it has background sessions, write its `harness_<harness>.py` (see Beyond events).

@@ -12,6 +12,10 @@ Claude's daemon hosts them without a pane. Seen live on 2.1.355:
   (`parkedJobId`): the proof that lets the new record take over the tab.
 - `claude attach <short id>` shows one in any terminal; it is found by its tty.
 
+- `claude agents --json --all` lists every session of one config folder: `kind`, `sessionId`, and
+  for a background one `id` (the short id). One that has exited has no `pid`. Seen on 2.1.357, as
+  was `claude stop <short id>`, whose help says that the conversation is kept.
+
 On the record: `bg` (the short id), `job_dir`, and `view_pid`, the process that shows the
 session in `pane`. A session outlives its view, so it gives a lost pane back and stays.
 """
@@ -24,12 +28,15 @@ import subprocess
 import time
 
 from . import state, store
+from .harness import Session
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 _ATTACH = re.compile(r"(?:\A|/)claude\s+attach\s+(\S+)\s*\Z")
 PS_TIMEOUT = 2
 HELP_TIMEOUT = 5
 OPEN_TIMEOUT = 2
+LIST_TIMEOUT = 10
+STOP_TIMEOUT = 20
 # what the conversation keeps when it gets a new id
 _CARRIED = ("title", "label", "short_title", "prompt_jira", "model", "effort", "context")
 
@@ -209,23 +216,101 @@ def in_its_tmux(sid):
     os.environ.pop("TMUX", None)
 
 
-def _can_attach(claude, run):
-  """An older Claude takes `attach` for a prompt and prints its general help."""
-  p = run([claude, "attach", "--help"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+def _claude():
+  return os.environ.get("SWD_CLAUDE") or shutil.which("claude")
+
+
+def _knows(claude, command, run):
+  """An older Claude takes a command it does not know for a prompt and prints its general help."""
+  p = run([claude, command, "--help"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
           stderr=subprocess.DEVNULL, universal_newlines=True, timeout=HELP_TIMEOUT)
-  return p.returncode == 0 and "claude attach" in p.stdout
+  return p.returncode == 0 and "claude " + command in p.stdout
+
+
+def _config_dir(rec):
+  """(the config folder the session belongs to or "", whether that is Claude's default one)."""
+  path = os.path.dirname(os.path.dirname(rec.get("job_dir") or ""))
+  return path, bool(path) and os.path.realpath(path) == os.path.realpath(os.path.expanduser("~/.claude"))
+
+
+def _is_ours(rec):
+  return rec.get("source") == "claude" and isinstance(rec.get("bg"), str) and bool(_ID.match(rec["bg"]))
+
+
+def sessions(run=subprocess.run):
+  """The background sessions of the current config folder (see harness.Session), or None when
+  Claude cannot say."""
+  claude = _claude()
+  if not claude:
+    return None
+  try:
+    p = run([claude, "agents", "--json", "--all"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=LIST_TIMEOUT)
+    found = json.loads(p.stdout.decode("utf-8", "replace")) if p.returncode == 0 else None
+  except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+    return None
+  if not isinstance(found, list):
+    return None
+  jobs = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "jobs")
+  text = lambda v: v if isinstance(v, str) and v else None
+  out = []
+  for d in found:
+    if not isinstance(d, dict) or d.get("kind") != "background":
+      continue
+    sid, short = text(d.get("sessionId")), text(d.get("id"))
+    if not sid or not short or not _ID.match(short):
+      continue
+    folder = os.path.join(jobs, short)
+    try:
+      since = os.stat(os.path.join(folder, "state.json")).st_mtime
+    except OSError:
+      since = d["startedAt"] / 1000.0 if state.finite_number(d.get("startedAt")) else 0
+    out.append(Session(sid, short, d.get("pid") is not None, text(d.get("name")), text(d.get("cwd")), since,
+                       {"job_dir": folder}))
+  return out
+
+
+def can_stop(rec):
+  return _is_ours(rec) and not rec.get("parent") and not rec.get("exited")
+
+
+def stop(rec, run=subprocess.run):
+  """`claude stop` for a background session: (went well, why not)."""
+  claude = _claude()
+  if not can_stop(rec):
+    return False, "not a running background session"
+  if not claude:
+    return False, "claude is not on the PATH"
+  env = dict(os.environ)
+  config, default = _config_dir(rec)
+  if default:
+    env.pop("CLAUDE_CONFIG_DIR", None)
+  elif config:
+    env["CLAUDE_CONFIG_DIR"] = config
+  try:
+    if not _knows(claude, "stop", run):
+      return False, "this version of claude has no stop command"
+    p = run([claude, "stop", rec["bg"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, universal_newlines=True, timeout=STOP_TIMEOUT, env=env)
+  except subprocess.TimeoutExpired:
+    return False, "claude stop did not answer"
+  except (OSError, ValueError, subprocess.SubprocessError) as e:
+    return False, (str(e).splitlines() or [type(e).__name__])[0]
+  if p.returncode != 0:
+    return False, next((l.strip() for l in (p.stdout or "").splitlines() if l.strip()),
+                       "claude stop failed (%d)" % p.returncode)
+  return True, ""
 
 
 def attach(rec, popup=False, run=subprocess.run):
   """Show a background session in a new tmux window. False when that is not possible."""
   from . import tmuxio
-  short = rec.get("bg")
   sock = tmuxio._socket_args()
-  if rec.get("source") != "claude" or not isinstance(short, str) or not _ID.match(short) or sock is None:
+  if not _is_ours(rec) or sock is None:
     return False
-  claude = shutil.which("claude")
+  short, claude = rec["bg"], _claude()
   try:
-    if not claude or not _can_attach(claude, run):
+    if not claude or not _knows(claude, "attach", run):
       return False
     argv = ["tmux"] + sock + ["new-window", "-P", "-F", "#{pane_id}|#{window_id}|#{pane_pid}"]
     session = (os.environ.get("TMUX") or "").rpartition(",")[2]
@@ -233,8 +318,8 @@ def attach(rec, popup=False, run=subprocess.run):
       argv += ["-t", "$%s:" % session]  # a popup has no pane of its own to go by
     if isinstance(rec.get("cwd"), str) and os.path.isdir(rec["cwd"]):
       argv += ["-c", rec["cwd"]]
-    config = os.path.dirname(os.path.dirname(rec.get("job_dir") or ""))
-    if config and os.path.realpath(config) != os.path.realpath(os.path.expanduser("~/.claude")):
+    config, default = _config_dir(rec)
+    if config and not default:
       argv += ["-e", "CLAUDE_CONFIG_DIR=" + config]
     p = run(argv + [claude, "attach", short], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=OPEN_TIMEOUT)

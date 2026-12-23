@@ -8,7 +8,7 @@ import re
 import sys
 import time
 
-from . import __version__, bg_claude, emit, hook_claude, shown, state, store
+from . import __version__, emit, hook_claude, reap, shown, state, store
 
 USAGE = ("usage: swd {dash [--popup] | emit [-] [--id ID --event EV ...] | ls [--json]"
          " | clear (ID | --all) | tick | seen --pane PANE | alert --test [waiting|done|error]"
@@ -232,10 +232,6 @@ def _pid_alive(pid):
   return True
 
 
-def _is_pid(v):
-  return isinstance(v, int) and not isinstance(v, bool) and v > 0
-
-
 TICK_GAP = 1.0  # seconds; SWD_TICK_GAP overrides (0 turns the debounce off, max 10)
 MAX_TICK_GAP = 10.0
 
@@ -254,40 +250,13 @@ def _in_tmux():
 
 def _tick_work():
   now = time.time()
-  records = emit.live(store.load_all())
-  alive = set()
-  for r in records:
-    pid = r.get("pid")
-    # A malformed or unprobeable pid is unknown, not dead
-    if pid and (not _is_pid(pid) or _pid_alive(pid) is not False):
-      alive.add(pid)
-  panes = None
-  if _in_tmux():
-    from . import tmuxio
-    # None (tmux unreadable) is unknown, never a reason to reap
-    panes = tmuxio.live_panes()
-  snap = {r["id"]: r for r in records}
-  old = set()
-  table = procs = None
-  if panes is not None:
-    # panes are this server's: another server's agents are neither judged by them nor reaped
-    from . import tmuxio
-    records = tmuxio.local_records(records)
-    here = tmuxio.server_pid()
-    if here:
-      # same socket, earlier server: its pane ids are being reused by this one
-      old = {r["id"] for r in records if state.coerce_pid(r.get("tmux_pid")) not in (None, here)}
-    table = tmuxio.pane_table()
-    if table and any(r.get("source") == "claude" for r in records):
-      procs = bg_claude.processes()
-      old |= bg_claude.left(records, table, procs)
-  for i in state.plan_reap(records, alive_pids=alive, live_panes=panes, old_server=old):
-    # unchanged since the scan: a newer event means the agent is alive
-    store.update(i, lambda cur, seen=snap[i]: None if cur == seen else cur)
-  if table:
+  f = reap.facts()
+  reap.drop(state.plan_reap(f.records, alive_pids=f.alive, live_panes=f.panes, old_server=f.old), f.records)
+  if f.table:
     from . import tabname
-    bg_claude.settle(records, table, procs, now)
-    tabname.sweep(table)
+    for h, mine, procs in f.looks:
+      h.settle(mine, f.table, procs, now)
+    tabname.sweep(f.table)
   for i in state.purge_gone(store.load_all(), now):
     store.update(i, lambda cur: None if cur and state.purge_gone([cur], now) else cur)
   store.sweep_tmp()

@@ -26,6 +26,7 @@ os.chmod(_stub, 0o755)
 os.environ["SWD_CONFIG"] = os.path.join(_c, "swd.conf")
 os.environ["SWD_ESTIMATOR_CMD"] = _stub
 os.environ["SWD_GH"] = _stub  # never the real gh
+os.environ["SWD_CLAUDE"] = _stub  # nor the real claude: it would list and stop real sessions
 
 # Hang guard: a test that blocks (select, read, wait) fails after HARD_LIMIT seconds instead of
 # hanging the run. SIGALRM interrupts the blocking call in the main thread.
