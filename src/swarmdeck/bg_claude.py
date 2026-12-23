@@ -13,8 +13,11 @@ Claude's daemon hosts them without a pane. Seen live on 2.1.355:
 - `claude attach <short id>` shows one in any terminal; it is found by its tty.
 
 - `claude agents --json --all` lists every session of one config folder: `kind`, `sessionId`, and
-  for a background one `id` (the short id). One that has exited has no `pid`. Seen on 2.1.357, as
-  was `claude stop <short id>`, whose help says that the conversation is kept.
+  for a background one `id` (the short id). One that has exited has no `pid`; its `state` is
+  `done`, as is that of one that waits for a prompt. Seen on 2.1.357.
+- `claude stop <short id>` takes about 0.6 s, fires SessionEnd (reason `other`) and ends the
+  process. It prints `stopped <short id>` and exits with 0, also when the session had exited
+  before, so that alone proves nothing. Seen on 2.1.357.
 
 On the record: `bg` (the short id), `job_dir`, and `view_pid`, the process that shows the
 session in `pane`. A session outlives its view, so it gives a lost pane back and stays.
