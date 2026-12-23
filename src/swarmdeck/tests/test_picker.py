@@ -823,7 +823,7 @@ class ProgramTest(ListCase):
     p.send("D")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     p.resize(62, 23)
-    p.wait_for(lambda s: s.find("2 faces") or s.find("3 faces") and not s.find("(y)es"), what="the phone layout")
+    p.wait_for(lambda s: s.find("0 faces") and not s.find("(y)es"), what="the phone layout")  # no letters yet
     p.send("y")
     p.send("q")
     self.assertEqual(p.wait_exit(), 0)
