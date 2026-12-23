@@ -555,8 +555,8 @@ def _apply_state(op, alerts=None, launch=None):
     if flush and flush[0]:
       # marked in the update that ends the run: whoever stores it owns the flush
       ev = dict(ev, tools_noted=flush[2], sub_noted=flush[3])
-    status, new = state.apply_event(rec, ev)
-    box["changed"] = status in ("applied", "gone")
+    new = state.apply_event(rec, ev)[1]
+    box["changed"] = new is not rec
     if op.get("quiet"):  # a subagent's own tool: publish only when its state moves
       box["changed"] = box["changed"] and (rec or {}).get("state") != new.get("state")
     if box["changed"] and flush:

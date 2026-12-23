@@ -7,7 +7,8 @@ SIGTSTP is ignored while active: a suspended dashboard would leave the tty raw. 
 
   ("key", name)      name: a character, or enter space tab btab backspace esc up down left
                      right home end pgup pgdn delete, ctrl-<letter>, alt-<key>
-  ("click", x, y)    left button press, zero-based cell
+  ("click", x, y)    left button press, zero-based cell; a fourth field, "held", when shift, alt
+                     or ctrl was down (cmd has no bit in the protocol)
   ("wheel", dy)      -1 up, +1 down
   ("resize",)        SIGWINCH (from Terminal.wait)
   ("eof",)           the input closed (from Terminal.wait)
@@ -30,7 +31,8 @@ LEAVE_S = 0.5
 _MAX_PENDING = 64
 
 ENTER = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h"
-LEAVE = "\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
+# a signal can cut a frame off inside a hyperlink, so that is closed first
+LEAVE = "\x1b]8;;\x1b\\\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
 
 _CSI_KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "Z": "btab"}
 _CSI_TILDE = {"1": "home", "7": "home", "4": "end", "8": "end", "5": "pgup", "6": "pgdn", "3": "delete"}
@@ -54,9 +56,10 @@ def _mouse(params, final):
     return None
   if final != "M" or x < 1 or y < 1:
     return None
-  b &= ~(4 | 8 | 16)  # shift, meta, ctrl
+  held = b & (4 | 8 | 16)  # shift, meta, ctrl
+  b -= held
   if b == 0:
-    return ("click", x - 1, y - 1)
+    return ("click", x - 1, y - 1) + (("held",) if held else ())
   if b in (64, 65):
     return ("wheel", -1 if b == 64 else 1)
   return None

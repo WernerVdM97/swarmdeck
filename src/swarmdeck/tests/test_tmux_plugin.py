@@ -501,6 +501,7 @@ class PopupVersionTest(unittest.TestCase):
       for v in self.NEW:
         bind = self.run_plugin(v, bash)
         self.assertIn(" -b heavy ", bind, (v, bash))
+        self.assertIn(" -e SWD_CLIENT_PID=#{client_pid} ", bind, (v, bash))
         self.assertIn("-T ' swd '", bind, (v, bash))
         self.assertNotIn("rounded", bind)
 
@@ -509,7 +510,7 @@ class PopupVersionTest(unittest.TestCase):
       for v in self.OLD:
         bind = self.run_plugin(v, bash)
         self.assertIn("display-popup -E -w", bind, v)
-        for flag in (" -b ", " -S ", " -T "):
+        for flag in (" -b ", " -e ", " -S ", " -T "):
           self.assertNotIn(flag, bind, (v, bash))
         self.assertIn("'swd dash --popup --client-width #{client_width}'", bind, v)
 

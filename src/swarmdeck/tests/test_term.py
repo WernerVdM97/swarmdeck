@@ -89,8 +89,9 @@ class DecoderTest(unittest.TestCase):
     self.assertEqual(feed(ESC + "[<2;5;5M"), [])
     self.assertEqual(feed(ESC + "[<1;5;5M"), [])
 
-  def test_click_with_modifier_still_a_click(self):
-    self.assertEqual(feed(ESC + "[<4;3;2M"), [("click", 2, 1)])
+  def test_a_click_with_a_modifier_says_so(self):
+    for b in (4, 8, 16, 20):  # shift, alt, ctrl, ctrl and shift
+      self.assertEqual(feed(ESC + "[<%d;3;2M" % b), [("click", 2, 1, "held")])
 
   def test_wheel(self):
     self.assertEqual(feed(ESC + "[<64;5;5M"), [("wheel", -1)])
@@ -161,6 +162,7 @@ class TerminalTest(unittest.TestCase):
     self.assertGreater(out.rindex("\x1b[?25h"), out.rindex("\x1b[?25l"))
     self.assertGreater(out.rindex("\x1b[?1006l"), out.rindex("\x1b[?1006h"))
     self.assertGreater(out.rindex("\x1b[?1000l"), out.rindex("\x1b[?1000h"))
+    self.assertGreater(out.rindex("\x1b]8;;\x1b\\"), out.rindex("\x1b[?1049h"))  # no open hyperlink
 
   def test_raw_inside_and_restored_after(self):
     with Terminal(self.slave, self.slave):

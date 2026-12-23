@@ -104,7 +104,7 @@ def adopt(sid, now=None):
   if not rec or not rec.get("bg") or rec.get("pane") or not isinstance(rec.get("job_dir"), str):
     return False
   old = next((r for r in records if r.get("source") == "claude" and r.get("pane") and not r.get("bg")
-              and not r.get("parent") and r["ts"] <= rec["ts"]
+              and not r.get("parent") and state.heard(r) <= state.heard(rec)
               and _parked_job(rec["job_dir"], r) == rec["bg"]), None)
   if old is None:
     return False

@@ -86,9 +86,10 @@ DOCTOR_HELP = """usage: swd doctor [--no-colour]
 
 Reads, never writes. Checks that swd is wired in: swd on PATH, the Claude hooks (in
 ~/.claude/settings.json or through the swarmdeck plugin, never both), the statusline feed,
-swarmdeck's tmux setup on the current server, the palette file and old paths left over from
-before the rename. Each line says ok, warn, missing or error and, when it is not ok, the
-fix. Exit status 1 when anything is missing or in error. The tmux line reads n/a outside tmux.
+swarmdeck's tmux setup on the current server, the palette file, the Jira site and old paths left
+over from before the rename. Each line says ok, warn, missing or error and, when it is not ok,
+the fix. Exit status 1 when anything is missing or in error. The tmux line reads n/a outside
+tmux, and the jira line off without a site.
 
   --no-colour     no escapes (also when output is not a terminal or NO_COLOR is set;
                   --no-color is the same). Otherwise ok is green, warn yellow, missing
@@ -631,9 +632,9 @@ def _rule_jira_projects(v):
   return ",".join(items)
 
 
-def _rule_jira_base(v):
+def _rule_jira_url(v):
   from . import links
-  return v.strip() if not v.strip() or links.safe(v.strip()) else None
+  return v.strip() if not v.strip() or links.jira_base(v.strip()) else None
 
 
 _BOOL = ("1/0, on/off, yes/no or true/false", _rule_bool)
@@ -651,8 +652,8 @@ _SETTING_RULES = {
   "palette": ("a path to a palette file, empty for the built-in one", _rule_palette),
   "jira_projects": ("a comma list of Jira project keys like AB,CD, empty for any key",
                     _rule_jira_projects),
-  "jira_base": ("the web address before a Jira key, like https://<your-site>.atlassian.net/browse/,"
-                " empty for no links", _rule_jira_base),
+  "jira_url": ("the address of your Jira site, like https://<your-site>.atlassian.net, empty for no"
+               " links", _rule_jira_url),
 }
 
 
@@ -872,6 +873,16 @@ def _check_palette():
   return "ok", "built-in Catppuccin Mocha", None
 
 
+def _check_jira():
+  from . import config, links
+  site = config.load().get_str("jira_url")
+  how = "swd config set jira_url 'https://<your-site>.atlassian.net'"
+  if not site:
+    return "off", "keys will not be links; to make them so: %s" % how, None
+  base = links.jira_base(site)
+  return ("ok", base, None) if base else ("warn", "jira_url is no web address, so keys are not links", how)
+
+
 def _check_settings():
   from . import config
   bad = config.unknown_keys()
@@ -932,7 +943,8 @@ def cmd_setup(args):
 
 
 # status -> palette role; anything else stays plain
-_DOCTOR_ROLES = {"ok": "ok", "warn": "warn", "missing": "error", "error": "error", "n/a": "muted"}
+_DOCTOR_ROLES = {"ok": "ok", "warn": "warn", "missing": "error", "error": "error", "n/a": "muted",
+                 "off": "muted"}
 
 
 def _doctor_row(name, status, detail, fix, colour):
@@ -955,8 +967,8 @@ def cmd_doctor(args):
   rows, bad = [], False
   for name, check in (("launcher", _check_launcher), ("hooks", _check_hooks),
                       ("statusline", _check_statusline), ("tmux", _check_tmux),
-                      ("palette", _check_palette), ("settings", _check_settings),
-                      ("paths", _check_paths)):
+                      ("palette", _check_palette), ("jira", _check_jira),
+                      ("settings", _check_settings), ("paths", _check_paths)):
     try:
       status, detail, fix = check()
     except Exception as e:

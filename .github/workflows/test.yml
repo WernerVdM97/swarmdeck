@@ -30,6 +30,8 @@ jobs:
         run: |
           git config --global user.name ci
           git config --global user.email ci@example.invalid
+      - name: tmux-onebar beside this checkout, for the tests that click its swd tile
+        run: git clone --quiet --branch dev https://github.com/WernerVdM97/tmux-onebar ../tmux-onebar
       - name: Run the suite
         run: python3 -m unittest discover -s src/swarmdeck/tests -t src
       - name: Shellcheck the installer

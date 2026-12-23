@@ -26,7 +26,7 @@ modules provide come through `Ctx.facts`, each optional:
   estimator   {"month": 0.22, "today": 0.01, "cap": 0.05, "paused": False}
   toggles     {"est": True, "bell": True}                (footer pills; off is struck)
   jira_projects  the `jira_projects` setting ("AB,CD"): only those keys count; empty is any
-  jira_base      the `jira_base` setting: a Jira key links to its page under it; empty is no link
+  jira_url       the `jira_url` setting: a Jira key links to its page on that site; empty is no link
 
 Record fields read: id, state, state_since, ts, window, pane, cwd, repo, nogit, label,
 title, short_title, branch, worktree, progress, estimate, loop, loop_est, drift,
@@ -247,7 +247,7 @@ class Agent(object):
     self.jira = self.jira_keys[0] if self.jira_keys else None
     pr = _nat(git.get("pr")) or _nat(rec.get("pr"))
     self.pr = pr or None
-    self.jira_url = links.jira_url(facts.get("jira_base"), self.jira)
+    self.jira_url = links.jira_url(facts.get("jira_url"), self.jira)
     self.pr_url = links.safe(rec.get("pr_url")) if self.pr == _nat(rec.get("pr")) else None
 
   def _todo_count(self):

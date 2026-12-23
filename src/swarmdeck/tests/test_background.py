@@ -193,9 +193,16 @@ class AdoptTest(BgBase):
   def test_no_adoption_while_the_old_session_still_speaks(self):
     self.parked()
     self.proof()
-    store.update(OLD, lambda r: dict(r, ts=self.now + 50))
+    store.update(OLD, lambda r: dict(r, ts=self.now + 50, heard_at=self.now + 50))
     self.assertFalse(bg_claude.adopt(FORK, self.now))
     self.assertEqual(self.rec(OLD)["pane"], "%1")
+
+  def test_a_look_at_the_pane_does_not_hold_it_up(self):
+    self.parked()
+    self.proof()
+    emit.apply({"id": OLD, "event": "seen", "ts": self.rec(FORK)["ts"] + 1})
+    self.assertTrue(bg_claude.adopt(FORK, self.now))
+    self.assertEqual((self.rec(FORK)["pane"], self.rec(OLD)["state"]), ("%1", "gone"))
 
   def test_the_viewer_exits_and_the_session_goes_on_without_a_tab(self):
     self.moved()

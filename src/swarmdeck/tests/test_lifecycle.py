@@ -399,7 +399,7 @@ class ExitedTest(LifeBase):
     os.makedirs(os.path.join(repo, ".git"))
     with open(os.path.join(repo, ".git", "HEAD"), "w") as f:
       f.write("ref: refs/heads/feature/AB-12-prices\n")
-    config.set("jira_base", "https://example.invalid/browse/")
+    config.set("jira_url", "https://example.invalid")
     self.fake.listed = [session("z")._replace(cwd=repo)]
     for mode, w in (("popup", 62), ("cli", 120)):
       with self.subTest(mode):

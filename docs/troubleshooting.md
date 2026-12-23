@@ -18,7 +18,8 @@ Start with `swd doctor`, run inside tmux so the tmux line is checked.
 - After a tmux server restart, pane ids start again at `%0`. Records are stamped with the server's pid (from `$TMUX`), so `swd tick` drops an earlier server's agents even when their pane id is live again; a record from before the stamp existed relies on Claude's pid.
 - `swd doctor` reports `paths` as `warn`: an old `~/.local/state/swd` or `~/.config/swarm-dash` is still there beside the new `swarmdeck` folders. swd copies the old paths and never changes or removes them, so this is only a reminder. The new ones are in use; delete the old ones once the old swd is gone.
 - A `jira_projects` key shows odd text such as `UTF-8` as a Jira key: set `jira_projects` to your project keys.
-- A Jira key is not underlined and cannot be clicked: set `jira_base`, see [configuration.md](configuration.md). A PR without an underline has no address yet, it comes with the agent's next statusline.
+- A Jira key is not underlined and cannot be clicked: set `jira_url` (`swd doctor` shows it), see [configuration.md](configuration.md). A PR without an underline has no address yet, it comes with the agent's next statusline.
+- A click on a link copies it and the footer says `SSH or not is unclear`: more than one client is attached, and the popup came from a key binding of your own or from an onebar tile older than your swd. Run `onebar rebuild`, or copy the `-e SWD_CLIENT_PID` part of the binding in `swarmdeck.tmux` (tmux 3.3).
 - A click on a link copies it although you are not on SSH: `open` or `xdg-open` is missing. Name another command in `SWD_OPENER` (under WSL for example `wslview`).
 - A click on the swd tile in tmux-onebar does nothing: run `onebar doctor`, and see [tmux.md](tmux.md#tmux-onebar-tile).
 - Settings are ignored: `swd config list` shows what is read, and `swd config --help` prints the file it reads.

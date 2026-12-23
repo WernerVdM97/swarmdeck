@@ -143,7 +143,9 @@ class Screen:
   """A client of the server under test, drawn in a pane of a second one so its cells can be read."""
   SOCK = SOCK + "-screen"
 
-  def __init__(self, env, cols, rows):
+  def __init__(self, env, cols, rows, name=""):
+    """name: tells screens apart that are open at the same time."""
+    self.SOCK = self.SOCK + name
     self.env = clean_env(env)
     rc, _, err = start_server(self._run, "-f", "/dev/null", "new-session", "-d", "-s", "o", "-x", str(cols),
                               "-y", str(rows), "exec env -u TMUX -u TMUX_PANE tmux -L %s attach -t t" % SOCK,

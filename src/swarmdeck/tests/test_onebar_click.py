@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-from swarmdeck.tests import tmuxharness as h
+from swarmdeck.tests import test_install, tmuxharness as h
 from swarmdeck.tests.tmuxharness import Screen, tmux, wait_for
 
 UTF8 = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
@@ -31,7 +31,14 @@ def _onebar():
 ONEBAR = _onebar()
 
 
+def setUpModule():
+  if ONEBAR:
+    test_install.setUpModule()
+
+
 def tearDownModule():
+  if ONEBAR:
+    test_install.tearDownModule()
   h.cleanup()
 
 
@@ -42,11 +49,13 @@ class OnebarClickTest(unittest.TestCase):
     self.home = tempfile.mkdtemp(prefix="swdtest-click")
     self.addCleanup(shutil.rmtree, self.home, True)
     os.mkdir(os.path.join(self.home, "bin"))
-    for name, target in (("python3", sys.executable), ("tmux", shutil.which("tmux")), ("swd", h.SWD)):
+    for name, target in (("python3", sys.executable), ("tmux", shutil.which("tmux"))):
       os.symlink(target, os.path.join(self.home, "bin", name))
+    self.swd = os.path.join(self.home, ".local", "bin", "swd")
+    os.makedirs(os.path.dirname(self.swd))
     self.env = {k: v for k, v in os.environ.items() if not k.startswith(("SWD_", "XDG_", "TMUX", "ONEBAR"))}
     self.env.update(HOME=self.home, TERM="xterm-256color", LC_ALL=UTF8, SWD_TMUX_SOCKET=h.SOCK,
-                    PATH=os.path.join(self.home, "bin") + ":/usr/bin:/bin")
+                    PATH="%s:%s/bin:/usr/bin:/bin" % (os.path.dirname(self.swd), self.home))
     self.conf = os.path.join(self.home, "tmux.conf")
     self.onebar = os.path.join(ONEBAR, "onebar.tmux")
 
@@ -57,8 +66,19 @@ class OnebarClickTest(unittest.TestCase):
     with open(self.conf, "a") as f:
       f.write("".join(line + "\n" for line in lines))
 
-  def start(self, *plugins, cols=120, later=None):
-    """A server with those plugins in its config, `later` added to it once it runs, and an agent."""
+  def install(self):
+    """What a user does: run install.sh, add the line it prints. Returns that plugin."""
+    p = subprocess.run(["bash", test_install.INSTALL], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, universal_newlines=True, timeout=120,
+                       env=dict(h.clean_env(self.env), SWARMDECK_TARBALL=test_install._work["tar"], TMPDIR=self.home))
+    self.assertEqual(p.returncode, 0, p.stdout)
+    return re.search(r"run-shell (\S+)", p.stdout).group(1)
+
+  def start(self, *plugins, cols=120, swd=True, later=None):
+    """A server with those plugins in its config and an agent. swd: whether that is installed from
+    the start; later: returns the plugin to add once the server runs."""
+    if swd:
+      os.symlink(h.SWD, self.swd)
     self.add("set -g mouse on", *["run-shell '%s'" % p for p in plugins])
     rc, _, err = h.start_server(self.tmux, "-f", self.conf, "new-session", "-d", "-s", "t",
                                 "-n", "w0", "-x", str(cols), "-y", "30", "cat")
@@ -66,10 +86,13 @@ class OnebarClickTest(unittest.TestCase):
     self.assertEqual(rc, 0, err)
     self.tmux("new-window", "-d", "-n", "w1", "-t", "t:", "cat")
     if later:
-      self.add("run-shell '%s'" % later)
+      click = lambda: "SWD_CLIENT_PID" in self.tmux("show", "-g")[1]  # onebar keeps the click in an option
+      self.assertFalse(click())
+      self.add("run-shell '%s'" % later())
       self.tmux("source-file", self.conf)
+      self.assertTrue(wait_for(click, 15))
     pane = self.tmux("display", "-p", "-t", "t:w0", "#{pane_id}")[1].strip()
-    subprocess.run([h.SWD, "emit", "--id", "click-1", "--event", "prompt", "--pane", pane, "--cwd", "/tmp/sample",
+    subprocess.run([self.swd, "emit", "--id", "click-1", "--event", "prompt", "--pane", pane, "--cwd", "/tmp/sample",
                     "--pid", str(os.getpid()), "--source", "test"], env=h.clean_env(self.env),
                    stdin=subprocess.DEVNULL, check=True, timeout=20)
     self.screen = Screen(self.env, cols, 30)
@@ -108,12 +131,12 @@ class OnebarClickTest(unittest.TestCase):
     self.start(h.PLUGIN, self.onebar)
     self.check()
 
-  def test_swarmdeck_added_later_on_a_phone(self):
-    self.start(self.onebar, cols=62, later=h.PLUGIN)
+  def test_swarmdeck_installed_later_on_a_phone(self):
+    self.start(self.onebar, cols=62, swd=False, later=self.install)
     self.check()
 
   def test_onebar_added_later_on_a_phone(self):
-    self.start(h.PLUGIN, cols=62, later=self.onebar)
+    self.start(h.PLUGIN, cols=62, later=lambda: self.onebar)
     self.check()
 
   def test_without_the_swarmdeck_plugin(self):

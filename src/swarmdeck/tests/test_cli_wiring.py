@@ -364,20 +364,20 @@ class JiraProjectsRuleTest(Base):
     self.assertIn("jira_projects=", self.main("config", "list")[1])
 
 
-class JiraBaseRuleTest(Base):
+class JiraUrlRuleTest(Base):
   def test_it_takes_a_web_address_or_nothing(self):
-    self.assertEqual(config.DEFAULTS["jira_base"], "")
-    base = "https://example.invalid/browse/"
-    self.assertEqual(self.main("config", "set", "jira_base", " %s " % base)[1], "jira_base=%s\n" % base)
-    self.assertEqual(self.main("config", "get", "jira_base")[1], base + "\n")
-    self.assertEqual(self.main("config", "set", "jira_base", "")[1], "jira_base=\n")
+    self.assertEqual(config.DEFAULTS["jira_url"], "")
+    for site in ("https://example.invalid", "https://example.invalid/browse/"):
+      self.assertEqual(self.main("config", "set", "jira_url", " %s " % site)[1], "jira_url=%s\n" % site)
+      self.assertEqual(self.main("config", "get", "jira_url")[1], site + "\n")
+    self.assertEqual(self.main("config", "set", "jira_url", "")[1], "jira_url=\n")
 
   def test_anything_else_is_refused(self):
     for bad in ("example.invalid/browse", "file:///etc/", "javascript:x", "https://", "https://a b/",
                 "https://a/\x1b[2J"):
-      code, _, err = self.main("config", "set", "jira_base", bad)
+      code, _, err = self.main("config", "set", "jira_url", bad)
       self.assertEqual(code, 2, bad)
-      self.assertIn("jira_base takes the web address", err)
+      self.assertIn("jira_url takes the address of your Jira site", err)
 
 
 STAGED = '[ -x "$HOME/bin/swd" ] && "$HOME/bin/swd" hook claude %s; true'  # the live-gate hooks
@@ -445,7 +445,7 @@ class DoctorBase(Base):
 
 
 STATUS_CMD = "printf '%s\\n' \"$input\" | swd statusline"
-ROWS = ("launcher", "hooks", "statusline", "tmux", "palette", "settings", "paths")
+ROWS = ("launcher", "hooks", "statusline", "tmux", "palette", "jira", "settings", "paths")
 
 
 class DoctorTest(DoctorBase):
@@ -457,11 +457,27 @@ class DoctorTest(DoctorBase):
 
   def test_everything_in_place_is_all_ok_and_exit_zero(self):
     self.make_all_ok()
+    config.set("jira_url", "https://example.invalid")
     code, out, err = self.doctor()
     self.assertEqual((code, err), (0, ""))
     for name in ROWS:
       self.assertIn(" ok", self.line(out, name) + " ", name)
     self.assertNotIn("missing", out)
+
+  def test_the_jira_site_and_a_quiet_note_without_one(self):
+    self.make_all_ok()
+    config.set("jira_url", "https://example.invalid")
+    self.assertRegex(self.doctor()[1], r"(?m)^jira +ok +https://example\.invalid/browse$")
+    config.set("jira_url", "")
+    code, out, _ = self.doctor()
+    self.assertEqual(code, 0)
+    row = self.line(out, "jira")
+    self.assertRegex(row, r"^jira +off +keys will not be links; .*swd config set jira_url 'https://<your-site>\.atlassian\.net'$")
+    self.assertNotIn("fix:", row)
+    config.set("jira_url", "example.invalid")
+    code, out, _ = self.doctor()
+    self.assertEqual(code, 0)
+    self.assertRegex(self.line(out, "jira"), r"^jira +warn .*fix: swd config set jira_url")
 
   def test_a_bare_machine_is_missing_each_with_a_fix(self):
     code, out, err = self.doctor()
