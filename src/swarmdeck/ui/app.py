@@ -337,8 +337,8 @@ class Dash(object):
     self.records = shown.visible(tmuxio.local_records(stored))
     self.exited = self.lifecycle.exited(stored)
     settings = config.load()
-    git = {}
-    for r in self.records + self.exited:
+    git = dict(self.lifecycle.git)  # looked up with the list, never here: there may be hundreds
+    for r in self.records:
       if r.get("cwd") and not r.get("parent"):
         f = gitinfo.facts(r["cwd"])
         if not f.get("repo") and r.get("repo") and isinstance(r.get("repo_cwd"), str):

@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import cli, emit, harness, rollup, shown, state, stopper, store, tmuxio
+from swarmdeck import cli, emit, gitinfo, harness, rollup, shown, state, stopper, store, tmuxio
 from swarmdeck.ui import app, glyphs
 
 from .test_app import MARK, Env, Pty, rec
@@ -367,6 +367,24 @@ class ExitedTest(LifeBase):
     rows = d.view(62, 23).grid.rows()
     self.assertTrue(any(r.strip().startswith("exited") for r in rows))
     self.assertTrue(any("title new" in r for r in rows))
+
+  def test_a_long_list_costs_the_dashboard_no_git_call(self):
+    repo = os.path.join(self.tmp, "somerepo")
+    os.makedirs(os.path.join(repo, ".git"))
+    with open(os.path.join(repo, ".git", "HEAD"), "w") as f:
+      f.write("ref: refs/heads/topic\n")
+    self.fake.listed = [session("s%d" % i, since=float(i))._replace(cwd=repo) for i in range(200)]
+    d = self.dash(bg("a", cwd="/live"))
+    with mock.patch.object(gitinfo, "facts", return_value=gitinfo._blank()) as facts, \
+         mock.patch.object(gitinfo.subprocess, "run") as run:
+      self.settle(d)
+      d.refresh(force=True)
+    self.assertEqual({c[0][0] for c in facts.call_args_list}, {"/live"})
+    self.assertFalse(run.called)
+    self.assertEqual(len(d.exited), 200)
+    text = self.text(d)
+    self.assertIn("somerepo", text)
+    self.assertIn("topic", text)
 
   def test_it_can_be_removed_and_opened_but_not_stopped(self):
     self.fake.listed = [session("z")]

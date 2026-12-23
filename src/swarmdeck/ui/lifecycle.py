@@ -8,7 +8,7 @@ dashboard's loop, picks up what they found.
 import threading
 import time
 
-from swarmdeck import emit, harness, reap, shown, state, stopper
+from swarmdeck import emit, gitinfo, harness, reap, shown, state, stopper
 from swarmdeck.ui import cells
 from swarmdeck.ui.confirm import Confirm
 
@@ -50,10 +50,17 @@ def _title(rec):
   return cells.fit(title, NAME_W).rstrip()
 
 
+def _exited():
+  """Runs in a thread: the exited sessions, and what their folders say. There may be hundreds."""
+  rows = harness.exited()
+  return rows, {r["id"]: gitinfo.on_disk(r["cwd"]) for r in rows}
+
+
 class Lifecycle(object):
   def __init__(self, dash):
     self.dash = dash
     self.rows = []       # exited sessions as harness.exited lists them
+    self.git = {}        # {id: the git facts of an exited session's folder}
     self.listing = self.stopping = None
     self.bg = set()      # the background sessions shown at the last poll
     self.looks = [0.0]   # when to ask the harnesses next (time.monotonic)
@@ -152,9 +159,9 @@ class Lifecycle(object):
 
   def exited(self, records):
     """The rows for sessions that only their harness still lists. records: every live one stored."""
-    known = {shown._key(r) for r in records if r.get("bg")}
+    known = {shown._key(r) for r in records if r.get("bg")} | set(shown._marks())
     ids = {r["id"] for r in records}
-    return [r for r in self.rows if r["id"] not in ids and shown._key(r) not in known and not shown.is_hidden(r)]
+    return [r for r in self.rows if r["id"] not in ids and shown._key(r) not in known]
 
   def poll(self):
     """Start and collect the slow calls. True when there is something new to show."""
@@ -164,9 +171,9 @@ class Lifecycle(object):
       self._stopped(done)
       new = True
     if self.listing and self.listing.done:
-      rows, self.listing = self.listing.value, None
-      if rows is not None and rows != self.rows:
-        self.rows = rows
+      found, self.listing = self.listing.value, None
+      if found is not None and found != (self.rows, self.git):
+        self.rows, self.git = found
         self.dash.refresh(force=True)
         new = True
     now, bg = time.monotonic(), {r["id"] for r in self.dash.records if r.get("bg")}
@@ -175,5 +182,5 @@ class Lifecycle(object):
     self.bg = bg
     if not self.listing and now >= self.looks[0]:
       self.looks = self.looks[1:] or [now + LIST_S]
-      self.listing = Later(harness.exited)
+      self.listing = Later(_exited)
     return new

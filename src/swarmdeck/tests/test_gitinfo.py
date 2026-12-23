@@ -269,6 +269,33 @@ class FactsTests(GitCase):
     self.assertEqual(gitinfo.facts(parent)["repo"], "parent")
 
 
+class OnDiskTests(GitCase):
+  def test_the_files_say_what_git_says(self):
+    repo = self.make_repo("parent")
+    work = os.path.join(self.tmp, "work")
+    self.git(repo, "worktree", "add", "-q", "-b", "AB-55-wt", os.path.join(work, "wt"))
+    bare = os.path.join(work, "proj", ".git")
+    self.git(work, "clone", "-q", "--bare", repo, bare)
+    self.git(bare, "worktree", "add", "-q", os.path.join(work, "proj", "base"), "main")
+    self.git(self.make_repo("loose"), "checkout", "-q", "--detach")
+    self.git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", self.make_repo("src"), "sub")
+    os.makedirs(os.path.join(repo, "a", "b"))
+    os.makedirs(os.path.join(work, "plain"))
+    folders = [os.path.join(work, *p.split("/")) for p in
+               ("parent", "parent/a/b", "parent/sub", "wt", "proj/base", "loose", "plain", "absent")]
+    want = [gitinfo.facts(f) for f in folders]
+    self.assertEqual([w["repo"] for w in want], ["parent", "parent", "sub", "parent", "proj", "loose", None, None])
+    os.unlink(self.cache_path())
+    with mock.patch.object(gitinfo.subprocess, "run") as run:
+      self.assertEqual([gitinfo.on_disk(f) for f in folders], want)
+    self.assertFalse(run.called)
+    self.assertFalse(os.path.exists(self.cache_path()))
+
+  def test_junk(self):
+    for cwd in (None, "", 7, "a\0b"):
+      self.assertEqual(gitinfo.on_disk(cwd), gitinfo._blank())
+
+
 class CacheTests(GitCase):
   def test_hit_makes_no_subprocess_call(self):
     repo = self.make_repo()
