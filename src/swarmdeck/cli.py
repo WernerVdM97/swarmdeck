@@ -10,7 +10,7 @@ import time
 
 from . import __version__, emit, hook_claude, reap, shown, state, store
 
-USAGE = ("usage: swd {dash [--popup] | emit [-] [--id ID --event EV ...] | ls [--json]"
+USAGE = ("usage: swd {dash [--popup] | faces | emit [-] [--id ID --event EV ...] | ls [--json]"
          " | clear (ID | --all) | tick | seen --pane PANE | alert --test [waiting|done|error]"
          " [--soft] | stats [--days N] | config (get KEY | set KEY VALUE | list) | doctor"
          " | estimate ID [plan|grade|final] | prtitle ID | statusline | setup claude [--remove]"
@@ -35,6 +35,22 @@ closes a drill-in first). Tap a face or state glyph to jump, elsewhere on a row 
   r   reset: clear stale rows and finished subagents (asks first); no agent is stopped
 
 A question takes y or a tap on (y)es; anything else means no.
+"""
+
+FACES_HELP = """usage: swd faces [--tier nerd|plain]
+
+Pick the glyph each repo shows in the tabs and the dashboard: a card for every repo and folder
+agents have run in, the newest first, then the repos beside them where none has. Needs a terminal.
+Also f in the dashboard, or a click on its faces chip.
+
+  --tier   nerd (glyph sets) or plain (Greek letters); default follows the width
+
+Cards: arrows move, Enter opens one, Tab picks the set for new repos, D deals it to all again
+(asks first), Esc leaves. On a folder outside git x hides it, o puts it in the "other" group
+(asks first) and . shows the hidden ones.
+
+Opened: arrows pick a glyph, Tab goes to the letter for narrow screens and back, 0 takes a free
+one, Enter saves, Esc changes nothing. Every key on the screen is also a button.
 """
 
 STATUSLINE_HELP = """usage: swd statusline [--mcp N] < payload.json
@@ -520,6 +536,11 @@ def cmd_dash(args):
   return app.main(args)
 
 
+def cmd_faces(args):
+  from .ui import picker
+  return picker.main(args)
+
+
 def _on_tty():
   try:
     return os.isatty(0) and os.isatty(1)
@@ -947,10 +968,10 @@ def cmd_doctor(args):
 
 
 _COMMANDS = {"ls": cmd_ls, "clear": cmd_clear, "tick": cmd_tick, "seen": cmd_seen,
-             "alert": cmd_alert, "dash": cmd_dash, "estimate": cmd_estimate, "stats": cmd_stats,
+             "alert": cmd_alert, "dash": cmd_dash, "faces": cmd_faces, "estimate": cmd_estimate, "stats": cmd_stats,
              "config": cmd_config, "doctor": cmd_doctor, "prtitle": cmd_prtitle,
              "setup": cmd_setup, "integration": cmd_integration, "stop-confirmed": cmd_stop_confirmed}
-_HELP = {"dash": DASH_HELP, "estimate": ESTIMATE_HELP, "statusline": STATUSLINE_HELP,
+_HELP = {"dash": DASH_HELP, "faces": FACES_HELP, "estimate": ESTIMATE_HELP, "statusline": STATUSLINE_HELP,
          "stats": STATS_HELP, "doctor": DOCTOR_HELP, "setup": SETUP_HELP,
          "integration": INTEGRATION_HELP}
 

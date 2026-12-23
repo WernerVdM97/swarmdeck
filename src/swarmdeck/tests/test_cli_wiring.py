@@ -60,15 +60,23 @@ class Base(unittest.TestCase):
 class UsageTest(Base):
   def test_usage_names_every_subcommand_on_one_line(self):
     self.assertEqual(len(cli.USAGE.splitlines()), 1)
-    for word in ("dash", "statusline", "stats", "config", "doctor", "estimate", "setup claude"):
+    for word in ("dash", "faces", "statusline", "stats", "config", "doctor", "estimate", "setup claude"):
       self.assertIn(word, cli.USAGE)
 
   def test_each_new_subcommand_has_help(self):
-    for sub in ("dash", "statusline", "stats", "config", "doctor", "setup"):
+    for sub in ("dash", "faces", "statusline", "stats", "config", "doctor", "setup"):
       for flag in ("-h", "--help"):
         code, out, err = self.main(sub, flag)
         self.assertEqual((code, err), (0, ""), sub)
         self.assertTrue(out.startswith("usage: swd %s" % sub), (sub, out[:40]))
+
+
+class FacesTest(Base):
+  def test_faces_hands_its_arguments_to_the_picker(self):
+    from swarmdeck.ui import picker
+    with mock.patch.object(picker, "main", return_value=7) as m:
+      self.assertEqual(self.main("faces", "--tier", "plain")[0], 7)
+    m.assert_called_once_with(["--tier", "plain"])
 
 
 class DashTest(Base):

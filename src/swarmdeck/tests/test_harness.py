@@ -15,7 +15,8 @@ from .test_app import rec
 from .tmuxharness import ServerBase, tmux
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEUTRAL = ("reap.py", "shown.py", "stopper.py", "facelist.py", "faces.py", "ui/confirm.py", "ui/lifecycle.py")
+NEUTRAL = ("reap.py", "shown.py", "stopper.py", "facelist.py", "faces.py", "ui/confirm.py", "ui/lifecycle.py",
+           "ui/picker.py")
 
 
 def tearDownModule():
