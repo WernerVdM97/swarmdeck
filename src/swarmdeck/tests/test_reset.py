@@ -6,13 +6,18 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import reap, state, store
+from swarmdeck import cli, emit, hook_claude, reap, state, store
 
-UUID = "d1caab61-a43b-4e55-8e2e-846c604fa6a%d"
+from . import tmuxharness as h
+from .tmuxharness import ServerBase
+
+
+def tearDownModule():
+  h.cleanup()
 
 
 def rec(id, st="idle", ts=100.0, pid=10, pane="%1", **kw):
-  r = {"id": id, "state": st, "ts": ts, "state_since": ts, "pid": pid, "pane": pane}
+  r = {"id": id, "state": st, "ts": ts, "state_since": ts, "heard_at": ts, "pid": pid, "pane": pane}
   r.update(kw)
   return {k: v for k, v in r.items() if v is not None}
 
@@ -44,9 +49,6 @@ class PlanTest(unittest.TestCase):
     self.assertEqual(plan(new, old), {"a": "superseded"})
     self.assertEqual(plan(rec("a", ts=100, pid=None), new), {"a": "superseded"})
     self.assertEqual(plan(kid("s", "running", parent="a"), old, new), {"a": "superseded", "s": "parent_gone"})
-
-  def test_a_tie_goes_the_way_the_tabs_decide_it(self):
-    self.assertEqual(plan(rec("a"), rec("b")), {"a": "superseded"})
 
   def test_a_second_live_process_in_a_pane_is_kept(self):
     self.assertEqual(plan(rec("a", ts=100, pid=11), rec("b", ts=200)), {})
@@ -82,6 +84,113 @@ class PlanTest(unittest.TestCase):
 
   def test_tombstones_are_left_to_the_tick(self):
     self.assertEqual(plan({"id": "g", "state": "gone", "ts": 1.0}), {})
+
+
+class LiveTest(unittest.TestCase):
+  """Two agents of one pane and one process: reset may clear the old one, never the live one. The
+  records come from events, as `(event, ts)` per agent."""
+
+  def recs(self, **events):
+    out = []
+    for id, evs in sorted(events.items()):
+      r = None
+      for name, ts in evs:
+        r = state.apply_event(r, {"id": id, "event": name, "ts": ts, "pid": 10, "pane": "%1"})[1]
+      out.append(r)
+    return out
+
+  def cleared(self, **events):
+    recs = self.recs(**events)
+    out = plan(*recs)
+    self.assertEqual(plan(*reversed(recs)), out)  # never decided by the order of the files
+    return out
+
+  OLD = [("spawn", 100), ("prompt", 110), ("done", 120)]
+  LIVE = [("spawn", 200)]
+
+  def test_the_old_one_goes(self):
+    self.assertEqual(self.cleared(old=self.OLD, live=self.LIVE), {"old": "superseded"})
+
+  def test_looking_at_the_pane_does_not_make_the_old_one_new(self):
+    self.assertEqual(self.cleared(old=self.OLD + [("seen", 300)], live=self.LIVE), {"old": "superseded"})
+    for last in ("done", "error"):
+      old = self.OLD[:2] + [(last, 120), ("seen", 300)]
+      live = self.LIVE + [("prompt", 210), (last, 220), ("seen", 300)]
+      self.assertEqual(self.cleared(a=old, b=live), {"a": "superseded"})
+      self.assertEqual(self.cleared(b=old, a=live), {"b": "superseded"})
+
+  def test_looking_twice_or_only_at_the_live_one(self):
+    seen = [("seen", 300), ("seen", 400)]
+    self.assertEqual(self.cleared(old=self.OLD + seen, live=self.LIVE + seen), {"old": "superseded"})
+
+  def test_a_tie_keeps_both(self):
+    self.assertEqual(self.cleared(a=[("prompt", 100)], b=[("prompt", 100)]), {})
+    self.assertEqual(self.cleared(a=[("spawn", 90), ("done", 100)], b=[("spawn", 100)]), {})
+
+  def test_a_session_that_was_resumed_is_the_live_one(self):
+    # a finished one stays `done` when its harness starts it again
+    self.assertEqual(self.cleared(a=self.OLD + [("spawn", 300)], b=self.LIVE), {"b": "superseded"})
+    self.assertEqual(self.cleared(a=self.OLD + [("seen", 130), ("spawn", 300)], b=self.LIVE), {"b": "superseded"})
+
+  def test_a_late_event_of_the_old_one_clears_neither(self):
+    self.assertEqual(self.cleared(old=self.OLD + [("wait", 201)], live=self.LIVE), {})
+
+  def test_records_from_before_this_was_kept(self):
+    def before(r):
+      return {k: v for k, v in r.items() if k not in ("heard_at", "start_at")}
+    old, live = self.recs(a=self.OLD + [("seen", 300)], b=self.LIVE)
+    self.assertEqual(plan(before(old), before(live)), {})
+    self.assertEqual(plan(before(old), live), {})  # looked at after the live one was last heard
+    self.assertEqual(plan(old, before(live)), {})
+    old, live = self.recs(a=self.OLD, b=self.LIVE)
+    self.assertEqual(plan(before(old), live), {"a": "superseded"})
+
+  def test_a_background_session_shown_there_replaces_nobody(self):
+    old, live = self.recs(a=self.OLD, b=self.LIVE)
+    self.assertEqual(plan(old, dict(live, bg="b1")), {})
+
+  def test_of_three_only_the_last_stays(self):
+    self.assertEqual(self.cleared(a=self.OLD + [("seen", 900)], b=[("spawn", 200), ("done", 210), ("seen", 900)],
+                                  c=[("spawn", 300)]), {"a": "superseded", "b": "superseded"})
+
+
+class PaneTest(ServerBase):
+  """The same through the commands and hooks themselves, on a private tmux server."""
+
+  def setUp(self):
+    super().setUp()
+    p = mock.patch.dict(os.environ, {"SWD_TMUX_SOCKET": h.SOCK, "TMUX_TMPDIR": h.tmpdir(), "SWD_STATE_DIR": self.state})
+    p.start()
+    self.addCleanup(p.stop)
+    os.environ.pop("TMUX", None)
+    self.pane_ = self.pane("w1")
+    self.now = time.time() - 100
+
+  def emit(self, id, event, ts):
+    emit.apply({"id": id, "event": event, "ts": self.now + ts, "pid": os.getpid(), "pane": self.pane_})
+
+  def cleared(self):
+    f = reap.facts()
+    self.assertIn(self.pane_, f.panes)
+    return state.plan_reset(f.records, f.alive, f.panes, f.old)
+
+  def test_a_look_at_the_pane(self):
+    for event, ts in (("spawn", 1), ("prompt", 2), ("done", 3)):
+      self.emit("old", event, ts)
+    self.emit("live", "spawn", 10)
+    self.assertEqual(self.cleared(), {"old": "superseded"})
+    self.assertEqual(cli.cmd_seen(["--pane", self.pane_]), 0)
+    self.assertGreater(store.load("old")["ts"], store.load("live")["ts"])
+    self.assertEqual(self.cleared(), {"old": "superseded"})
+
+  def test_a_session_started_again_by_its_harness(self):
+    for event, ts in (("spawn", 1), ("prompt", 2), ("done", 3)):
+      self.emit("a", event, ts)
+    self.emit("b", "spawn", 10)
+    (op,) = hook_claude.plan("SessionStart", {"session_id": "a", "source": "resume"}, {}, self.now + 20)
+    hook_claude._apply_state(op)
+    self.assertEqual(store.load("a")["state"], "done")
+    self.assertEqual(self.cleared(), {"b": "superseded"})
 
 
 class DropTest(unittest.TestCase):

@@ -74,8 +74,8 @@ class TransitionTest(unittest.TestCase):
             self.assertEqual(after["state"], table[s])
           else:
             self.assertEqual(status, "ignored")
-            self.assertEqual(after["state"], s)
-            self.assertEqual(after, before)
+            heard = {"heard_at": ev(name)["ts"], "start_at": ev(name)["ts"]} if name == "spawn" else {}
+            self.assertEqual(after, dict(before, **heard))
 
   def test_new_record_per_event(self):
     for name in EXPECTED:
@@ -392,7 +392,7 @@ class TombstoneTest(unittest.TestCase):
 
   def test_revived_record_carries_nothing_from_the_tombstone(self):
     _, r = state.apply_event(self.gone(), ev("spawn", ts=200.0))
-    self.assertEqual(set(r), {"id", "state", "state_since", "ts", "run_since", "active_at"})
+    self.assertEqual(set(r), {"id", "state", "state_since", "ts", "run_since", "active_at", "heard_at", "start_at"})
 
   def test_gone_is_not_in_any_rollup(self):
     recs = [agent("1", "running", "@1"), agent("2", "gone", "@1"),
@@ -432,7 +432,7 @@ class SpawnTest(unittest.TestCase):
     for s in ["spawned", "running", "waiting", "done", "quiet", "error"]:
       before = rec(s)
       status, r = state.apply_event(before, ev("spawn", cwd="/new"))
-      self.assertEqual((status, r), ("ignored", before), s)
+      self.assertEqual((status, r), ("ignored", dict(before, heard_at=200.0, start_at=200.0)), s)
 
   def test_duplicate_spawn_does_not_reset_a_running_agent(self):
     _, r = state.apply_event(rec("running", tool="bash", tool_since=150.0),
