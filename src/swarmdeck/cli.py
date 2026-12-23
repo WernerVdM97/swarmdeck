@@ -847,6 +847,9 @@ def _check_palette():
   if path and palette.is_catppuccin():
     return ("warn", "not used: %s has Catppuccin's colour names" % path,
             "huemax reads those, make it a theme: " + palette.HUEMAX_DOCS)
+  if path and palette.unknown():
+    return ("warn", "%s (%s), unknown names: %s" % (path, palette.mode(), ", ".join(palette.unknown())),
+            "take them out, or use the names in docs/configuration.md")
   if path:
     return "ok", "%s (%s)" % (path, palette.mode()), None
   asked = os.environ.get("SWD_PALETTE")

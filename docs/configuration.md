@@ -39,7 +39,7 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 
 swarmdeck draws with the shared colour names: 16 hues and 17 roles, the same ones tmux-onebar and nocap use. Without a `palette` key or `SWD_PALETTE` it reads the current [huemax](https://github.com/WernerVdM97/hue-maxxing) theme, `${XDG_STATE_HOME:-~/.local/state}/huemax/current/palette.env`, so `huemax set <name>` recolours swd on its next frame. Without huemax it uses Catppuccin Mocha. A palette that is set but not readable means Catppuccin Mocha, not huemax.
 
-A palette file holds `name=#rrggbb` lines (`name = "#rrggbb"` works too). `#` starts a comment line, unknown names are ignored, and `mode=dark` or `mode=light` is read. A name missing from the file comes from the built-in palette, but a role follows its hue when the file has that (last column).
+A palette file holds `name=#rrggbb` lines (`name = "#rrggbb"` works too). `#` starts a comment line, unknown names are ignored (`swd doctor` lists them), and `mode=dark` or `mode=light` is read. A name missing from the file comes from the built-in palette, but a role follows its hue when the file has that (last column).
 
 Hues: `red` `coral` `orange` `amber` `yellow` `lime` `green` `teal` `cyan` `sky` `blue` `indigo` `purple` `magenta` `pink` `rose`.
 
@@ -63,7 +63,7 @@ Hues: `red` `coral` `orange` `amber` `yellow` `lime` `green` `teal` `cyan` `sky`
 | `info` | delegating, links | `cyan` |
 | `muted` | quiet | `fg_mute` |
 
-Palettes with other names, such as Catppuccin's (`mauve`, `surface0`), Omarchy's or base16, are [huemax's to translate](https://github.com/WernerVdM97/hue-maxxing/blob/main/docs/themes.md#palettes-from-elsewhere): save the file as `~/.config/huemax/themes/<name>/colors.toml` (`base16.yaml` for a base16 scheme), run `huemax set <name>` and remove `palette`. swarmdeck used to read Catppuccin's names itself. It now leaves such a file alone and uses the built-in palette, and `swd doctor` says so.
+Palettes with other names, such as Catppuccin's (`mauve`, `surface0`), Omarchy's or base16, are [huemax's to translate](https://github.com/WernerVdM97/hue-maxxing/blob/main/docs/themes.md#palettes-from-elsewhere): save the file as `~/.config/huemax/themes/<name>/colors.toml` (`base16.yaml` for a base16 scheme), run `huemax set <name>` and remove `palette`. swarmdeck used to read Catppuccin's names itself. It now leaves a file with both `base` and `text` alone and uses the built-in palette, and `swd doctor` says so.
 
 Agent states draw in `warn`, `error`, `ok`, `muted`, `info` (delegating), `blue` (running), `purple` (spawned) and `fg_faint` (idle). Gauges, effort levels and session faces use hues.
 

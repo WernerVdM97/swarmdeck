@@ -622,7 +622,7 @@ class DoctorTest(DoctorBase):
   def test_a_catppuccin_palette_is_a_warning_that_points_to_huemax(self):
     self.make_all_ok()
     path = os.path.join(self.tmp, "p.env")
-    self.write(path, "base=#1e1e2e\nmauve=#cba6f7\n")
+    self.write(path, "base=#1e1e2e\ntext=#cdd6f4\nmauve=#cba6f7\n")
     with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
       code, out, _ = self.doctor()
     row = self.line(out, "palette")
@@ -630,6 +630,17 @@ class DoctorTest(DoctorBase):
     self.assertIn("warn", row)
     self.assertIn("p.env has Catppuccin's colour names", row)
     self.assertIn("huemax reads those", out)
+
+  def test_unknown_names_in_the_palette_are_a_warning_that_lists_them(self):
+    self.make_all_ok()
+    path = os.path.join(self.tmp, "p.env")
+    self.write(path, "red=#111111\ntext=#222222\nnord8=#333333\n")
+    with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
+      code, out, _ = self.doctor()
+    row = self.line(out, "palette")
+    self.assertEqual(code, 0)
+    self.assertIn("warn", row)
+    self.assertIn("p.env (dark), unknown names: text, nord8", row)
 
   def test_old_paths_left_over_are_a_warning_not_a_failure(self):
     self.make_all_ok()

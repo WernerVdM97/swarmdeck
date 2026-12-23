@@ -181,16 +181,27 @@ class NamesTest(FixtureCase):
 
 
 class CatppuccinTest(FixtureCase):
-  """A file with Catppuccin's names is huemax's to read."""
+  """A palette in Catppuccin's names is huemax's to read."""
 
   def test_it_is_left_alone(self):
-    for name in ("mauve", "peach", "base", "text", "surface0", "crust"):
-      self.palette("mode=light\n%s=#010203\nred=#040506\nsky=#070809\naccent=#0a0b0c\n" % name, name)
-      self.assertTrue(palette.is_catppuccin(), name)
-      self.assertEqual((palette.load(), palette.mode()), (palette.BUILTIN, "dark"), name)
+    self.palette("mode=light\nbase=#eff1f5\ntext=#4c4f69\nred=#d20f39\nsky=#04a5e5\nmauve=#8839ef\naccent=#1e66f5\n")
+    self.assertTrue(palette.is_catppuccin())
+    self.assertEqual((palette.load(), palette.mode(), palette.unknown()), (palette.BUILTIN, "dark", []))
+
+  def test_one_catppuccin_name_does_not_make_it_one(self):
+    for name in ("text", "base", "mauve", "peach", "crust"):
+      self.palette("mode=light\nbg=#000000\nred=#010101\n%s=#030303\n" % name, name)
+      self.assertFalse(palette.is_catppuccin(), name)
+      self.assertEqual(palette.load(), dict(palette.BUILTIN, bg="#000000", red="#010101", error="#010101"), name)
+      self.assertEqual((palette.mode(), palette.unknown()), ("light", [name]))
+
+  def test_accents_without_base_and_text_are_read_for_the_names_we_share(self):
+    self.palette("red=#010101\nsky=#020202\nmauve=#030303\npeach=#040404\n")
+    self.assertEqual(palette.load(), dict(palette.BUILTIN, red="#010101", error="#010101", sky="#020202"))
+    self.assertEqual(palette.unknown(), ["mauve", "peach"])
 
   def test_our_bg_and_fg_make_it_our_file(self):
-    self.palette("bg=#000000\nfg=#ffffff\nmauve=#010203\nsky=#070809\n")
+    self.palette("bg=#000000\nfg=#ffffff\nbase=#010203\ntext=#010203\nsky=#070809\n")
     self.assertFalse(palette.is_catppuccin())
     self.assertEqual((palette.hex("bg"), palette.hex("sky")), ("#000000", "#070809"))
 
@@ -350,7 +361,8 @@ class VocabularyTest(unittest.TestCase):
 
   def test_no_catppuccin_name_in_the_source(self):
     # "text" is also a JSON key in the hook and alert code, so it is left out
-    names = sorted(palette._CATPPUCCIN_ONLY - {"text"} | {"bar"})
+    names = ("rosewater flamingo mauve maroon peach sapphire lavender subtext1 subtext0 overlay2 overlay1 "
+             "overlay0 surface2 surface1 surface0 base mantle crust bar").split()
     rx = re.compile(r"[\"'](%s)[\"']" % "|".join(names))
     root = os.path.dirname(palette.__file__)
     hits = []
