@@ -243,18 +243,16 @@ def _family(top_id, kids):
 
 def _usable(records, panes):
   """Records worth showing: a top-level agent needs a pane tmux still has (headless runs and
-  background sessions need none), and only the newest top-level record per pane counts."""
-  out, newest = [], {}
+  background sessions need none), and only the one a pane belongs to counts, see state.owner."""
+  out, by_pane = [], {}
   for r in records:
     if r.get("parent") or state._headless(r):
       out.append(r)
     elif r.get("pane") in panes:
-      cur = newest.get(r["pane"])
-      if cur is None or r["ts"] >= cur["ts"]:
-        newest[r["pane"]] = r
+      by_pane.setdefault(r["pane"], []).append(r)
     elif r.get("bg"):
       out.append(r)
-  return out + list(newest.values())
+  return out + [state.owner(rs) for rs in by_pane.values()]
 
 
 def _diff(cmds, scope, target, name, want, have):
