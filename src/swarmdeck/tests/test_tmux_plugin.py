@@ -13,6 +13,8 @@ import time
 import unittest
 from unittest import mock
 
+from swarmdeck import integration
+
 from . import tmuxharness as h
 from .tmuxharness import ServerBase, tmux, wait_for
 
@@ -515,6 +517,11 @@ class PopupVersionTest(unittest.TestCase):
     new = self.run_plugin("tmux 3.5", style="fg=colour208")
     self.assertIn("-S 'fg=colour208' ", new)
     self.assertNotIn("-S", self.run_plugin("tmux 3.2a", style="fg=colour208"))
+
+  def test_a_click_on_the_onebar_tile_opens_the_same_popup(self):
+    bind = self.run_plugin("tmux 3.5", style="#{E:@swd_popup_style}")
+    self.assertTrue(bind.endswith(" " + integration.CLICK), bind)
+    self.assertIn("\nclick=%s\n" % integration.CLICK, integration.onebar_tile())
 
   def test_the_border_is_before_the_command_so_it_is_not_part_of_it(self):
     bind = self.run_plugin("tmux 3.5")

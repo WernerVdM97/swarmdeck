@@ -13,6 +13,14 @@ NOCAP_RANK = 30  # low: nocap drops it early on a narrow terminal
 NOCAP_MAX_AGE = 600  # seconds; an older roll-up file is not shown
 
 
+# What a click on the tile runs: the popup of the dashboard key (swarmdeck.tmux, `popup`), written
+# out so that the tile works whether or not that plugin is loaded, and in any order. onebar runs it
+# for the client that clicked. Clicks need tmux 3.4, so the border needs no version test here.
+CLICK = """run -C "display-popup -E -w '#{?#{e|<:#{client_width},58},#{client_width},58}' \
+-h '#{?#{e|<:#{client_height},22},#{client_height},22}' -x R -y S -b heavy -S '#{E:@swd_popup_style}' \
+-T ' swd ' 'swd dash --popup --client-width #{client_width}'\""""
+
+
 def _escapes(text):
   return "".join("\\x%02x" % b for b in text.encode("utf-8"))
 
@@ -28,6 +36,7 @@ def onebar_tile():
     "plain=swd",
     "color=accent",
     "requires=swd",
+    "click=" + CLICK,
     "state=#{@swd_tile_state}",
   ]
   for st in state.URGENCY:

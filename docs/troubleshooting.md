@@ -19,5 +19,6 @@ Start with `swd doctor`, run inside tmux so the tmux line is checked.
 - A `jira_projects` key shows odd text such as `UTF-8` as a Jira key: set `jira_projects` to your project keys.
 - A Jira key is not underlined and cannot be clicked: set `jira_base`, see [configuration.md](configuration.md). A PR without an underline has no address yet, it comes with the agent's next statusline.
 - A click on a link copies it although you are not on SSH: `open` or `xdg-open` is missing. Name another command in `SWD_OPENER` (under WSL for example `wslview`).
+- A click on the swd tile in tmux-onebar does nothing: run `onebar doctor`, and see [tmux.md](tmux.md#tmux-onebar-tile).
 - Settings are ignored: `swd config list` shows what is read, and `swd config --help` prints the file it reads.
 - The hooks do nothing: they run `command -v swd` first, so a missing `swd` is silent. Check `swd` is on the PATH that Claude Code starts with.

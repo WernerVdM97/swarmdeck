@@ -10,7 +10,7 @@ from .test_isolation import ROOT
 
 # spec 4.2 and 2.3
 TILE_KEYS = {"tile", "rank", "side", "icon", "color", "text", "plain", "when", "requires",
-             "min_cols", "state", "job", "every"}
+             "min_cols", "state", "job", "every", "click"}
 PER_STATE = {"icon", "color", "text"}
 HUES = {"red", "coral", "orange", "amber", "yellow", "lime", "green", "teal", "cyan", "sky",
         "blue", "indigo", "purple", "magenta", "pink", "rose"}

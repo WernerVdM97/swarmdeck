@@ -27,7 +27,7 @@ None open.
 
 ## Features
 
-- [x] O1, clickable links: Jira keys (with `jira_base` set) and PRs are OSC 8 hyperlinks, and a click opens them or, over SSH, copies them.
+- [x] O1, clickable links: Jira keys (with `jira_base` set) and PRs are OSC 8 hyperlinks, and a click opens them or, over SSH, copies them. The swd tile in tmux-onebar opens the dashboard on a click
   - not checked: a tap from a phone, and `xdg-open` on a real Linux desktop or WSL
 - [ ] O2, lazy roadmap: call haiku only once a chat's detail is opened, plus a key to force a plan or summary for one session (this covers the on-demand "where is this at?" estimate). Open: what counts as "opened" (selected row, drill-in or pane focus), roadmap only or also a one-line summary, and how stats show the saving
 - [ ] O4, faces picker (deferred): the `faces` chip is a static label. Build a per-repo species picker saved to `faces.json`, or hide the chip until then
