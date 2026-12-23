@@ -497,6 +497,55 @@ def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
   return out
 
 
+def _superseded(tops, live_panes):
+  """Ids of top-level agents whose pane shows a newer one. A second live process in the pane is an
+  agent of its own, and a background session outlives its pane."""
+  by_pane = {}
+  for r in tops:
+    if r.get("pane") in live_panes and not _headless(r):
+      by_pane.setdefault(r["pane"], []).append(r)
+  out = set()
+  for rs in by_pane.values():
+    newest = max(enumerate(rs), key=lambda x: (x[1]["ts"], x[0]))[1]
+    for r in rs:
+      pid = coerce_pid(r.get("pid"))
+      if r is not newest and not r.get("bg") and (not pid or pid == coerce_pid(newest.get("pid"))):
+        out.add(r["id"])
+  return out
+
+
+def _finished(top, subs):
+  """The subagents that are done, less those another one that still works hangs from."""
+  by_id = {s["id"]: s for s in subs}
+  keep = set()
+  for s in working(top, subs):
+    while s is not None and s["id"] not in keep:
+      keep.add(s["id"])
+      s = by_id.get(s["parent"])
+  return [s["id"] for s in subs if s["id"] not in keep]
+
+
+def plan_reset(records, alive_pids=None, live_panes=None, old_server=()):
+  """{id: reason} for what the user's reset clears: plan_reap's, and what a tick must leave alone:
+  agents replaced in their pane, those without a pane or a process to show for themselves, and
+  the finished subagents of the rest. live_panes None: nothing goes because of its pane."""
+  out = plan_reap(records, alive_pids, live_panes, old_server)
+  families = [(top, subs) for top, subs in _families(records) if top["id"] not in out]
+  replaced = _superseded([top for top, _ in families], live_panes or ())
+  for top, subs in families:
+    reason = None
+    if top["id"] in replaced:
+      reason = "superseded"
+    elif not coerce_pid(top.get("pid")) and (_headless(top) or top.get("bg")):
+      reason = "no_proof"
+    if reason:
+      out[top["id"]] = reason
+      out.update((s["id"], "parent_gone") for s in subs)
+    else:
+      out.update((i, "sub_done") for i in _finished(top, subs))
+  return out
+
+
 def purge_gone(records, now, after=GONE_KEEP):
   """Ids of tombstones older than `after` seconds."""
   return [r["id"] for r in records

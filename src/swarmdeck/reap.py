@@ -1,4 +1,4 @@
-"""Which records are over: the facts that `swd tick` judges them by."""
+"""Which records are over: the facts `swd tick` and the dashboard's reset judge them by."""
 from collections import namedtuple
 
 from . import emit, harness, state, store

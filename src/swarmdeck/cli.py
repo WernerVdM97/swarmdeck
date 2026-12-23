@@ -29,6 +29,10 @@ The agents dashboard, live. Plain `swd` in a terminal runs it too. Needs a termi
 Keys: up/down move, Enter jumps to the pane, Space or right/left open and close the drill-in
 (compact layout), e and b toggle the estimator and the bell and banner, q or Esc quits (Esc
 closes a drill-in first). Tap a face or state glyph to jump, elsewhere on a row to drill in.
+
+  r   reset: clear stale rows and finished subagents (asks first); no agent is stopped
+
+A question takes y or a tap on (y)es; anything else means no.
 """
 
 STATUSLINE_HELP = """usage: swd statusline [--mcp N] < payload.json

@@ -288,6 +288,7 @@ class Ctx(object):
     self.selected = selected
     self.t_ms = t_ms
     self.open = bool(open)
+    self.note = None  # a line that takes the footer's place
     live = [r for r in (records or []) if state.valid_record(r) and r["state"] != state.GONE]
     live = state.mark_cold(live, self.facts.get("cache"), self.now)
     self.records = live
@@ -1149,7 +1150,9 @@ def _bell_pill(ctx):
 def footer_spans(ctx, w, mode="popup"):
   """(footer Line, [(x0, x1, key)] of the est and bell pills). Every pill keeps its place:
   the day's total, the estimator, the bell, and (wide) faces; a group that does not fit
-  drops from the end."""
+  drops from the end. A note takes the place of them all."""
+  if ctx.note:
+    return L().add(" " + cells.fit(ctx.note, w - 2).rstrip(), "fg_dim"), []
   wide = not compact(mode, w)
   pills = [("est", _est_pill(ctx, wide)), ("bell", _bell_pill(ctx))]
   groups = [[(None, _total_pill(ctx))], pills]

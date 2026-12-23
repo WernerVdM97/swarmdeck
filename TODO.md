@@ -13,7 +13,7 @@ None open.
 ## Agent lifecycle
 
 - [x] Long-idle agents sleep once the cache runs cold: the `asleep` state (zzz) and a snowflake on the row. The old icon only counted down the last ten warm minutes and went away when the cache was cold
-- [ ] Dashboard "reset" key: clear stale records like `swd clear --all` but keep records whose pane and pid are alive and that are not strays, with a confirm. Today only the CLI can clear, and stale records do not recover by themselves (`reap_reason`, `tmuxio._usable` at `tmuxio.py:229`). Seen again 17 Dec 2026: 5 strays at 2.9 to 3.1h, cleared by hand with `swd clear ID`
+- [x] Dashboard "reset" key: `r` clears stale rows and finished subagents after a yes, and keeps every agent whose process is alive (`state.plan_reset`, `reap.py`)
 
 ## Headless and background sessions
 

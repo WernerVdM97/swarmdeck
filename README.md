@@ -98,7 +98,7 @@ TPM, the plugin on its own, and reading the script first: [docs/install.md](docs
 | `swd ls` | agents as a list, or `--json` |
 | `swd stats` | tokens and spend |
 
-In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kbd>Space</kbd> drill in (popup), <kbd>b</kbd> alerts, <kbd>e</kbd> estimator, <kbd>q</kbd> quit.
+In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kbd>Space</kbd> drill in (popup), <kbd>b</kbd> alerts, <kbd>e</kbd> estimator, <kbd>r</kbd> reset stale rows, <kbd>q</kbd> quit.
 
 <table>
 <tr>

@@ -15,8 +15,10 @@ Keys:
   space              compact: open or close the drill-in
   right l / left h   compact: open / close the drill-in (esc closes it too)
   e  b               toggle the estimator / the bell and banner (written to swd.conf)
+  r                  reset: clear stale rows and finished subagents, after a yes
   ctrl-l             repaint
   q esc ctrl-c       quit (esc closes an open drill-in first)
+A question is answered by y or a tap on its yes tile; anything else, Esc included, means no.
 Mouse and touch: a tap on an agent's face or state glyph (the first JUMP_X cells of its rows)
 jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI).
 In the drill-in a tap on the heading's face jumps, anywhere else on the heading goes back. A
@@ -41,7 +43,7 @@ import sys
 import time
 
 from swarmdeck import config, gitinfo, harness, ledger, state, statusfeed, store, tabname, tmuxio
-from swarmdeck.ui import glyphs, layout
+from swarmdeck.ui import confirm, glyphs, layout, lifecycle
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
 
@@ -55,7 +57,8 @@ _PANE = re.compile(r"%[0-9]+\Z", re.ASCII)
 
 BELL_KEYS = ("alert_bell", "alert_banner")
 
-State = collections.namedtuple("State", "selected open")
+# confirm: the confirm.Confirm that waits for an answer, or None
+State = collections.namedtuple("State", "selected open confirm", defaults=(None,))
 Frame = collections.namedtuple("Frame", "rows toggles back footer_y")
 View = collections.namedtuple("View", "grid ctx")
 
@@ -66,11 +69,11 @@ def normalize(st, ids, old_ids=None):
   """Keep the selection by id across a refresh. A vanished agent hands the selection to
   whoever now sits at its old position; no agents clears the detail too."""
   if not ids:
-    return State(None, False)
+    return st._replace(selected=None, open=False)
   if st.selected in ids:
     return st
   at = old_ids.index(st.selected) if old_ids and st.selected in old_ids else 0
-  return State(ids[min(at, len(ids) - 1)], st.open)
+  return st._replace(selected=ids[min(at, len(ids) - 1)])
 
 
 def _move(st, ids, to):
@@ -84,8 +87,11 @@ def reduce(st, ids, ev, mode, still=()):
   where a jump opens the drill-in instead. mode is the layout: "popup" for the compact one
   (the popup, a narrow terminal), "cli" for the wide one. Events: ("key", name), ("wheel",
   dy), ("eof",), ("resize",) and the mouse's ("pick", id) (jump), ("open", id), ("back",),
-  ("toggle", key). Actions: None, ("jump", id), ("quit",), ("toggle", key), ("redraw",)."""
+  ("toggle", key). Actions: None, ("jump", id), ("quit",), ("toggle", key), ("redraw",), and
+  lifecycle.py's. While a question waits every event answers it: ("answer", yes) from the mouse."""
   kind = ev[0]
+  if st.confirm is not None and kind != "eof":
+    return st._replace(confirm=None), st.confirm.action if confirm.answer(ev) else None
   popup = mode == "popup"
   at = ids.index(st.selected) if st.selected in ids else -1
   if ev == ("key", "enter") and st.selected in ids and st.selected in still:
@@ -135,6 +141,8 @@ def reduce(st, ids, ev, mode, still=()):
     return st, ("toggle", "est")
   if k == "b":
     return st, ("toggle", "bell")
+  if k == "r":
+    return st, ("reset",)
   if k == "ctrl-l":
     return st, ("redraw",)
   return st, None
@@ -288,6 +296,8 @@ class Dash(object):
     self._tier, self._client_width = tier, client_width
     self.tier = tier or glyphs.NERD
     self.state = State(None, False)
+    self.note = None
+    self.lifecycle = lifecycle.Lifecycle(self)
     self.records = []
     self.facts = {}
     self.ids = []
@@ -356,6 +366,7 @@ class Dash(object):
     live = [state.derive_quiet(r, now) for r in self.records]
     t_ms = int(now * 1000) if self.tier == glyphs.NERD else None
     ctx = layout.Ctx(live, facts=self.facts, tier=self.tier, now=now, t_ms=t_ms)
+    ctx.note = self.note
     ids = [a.id for a in ctx.order]
     self.still = _still(ctx)
     self.state = normalize(self.state, ids, self.ids)
@@ -364,17 +375,22 @@ class Dash(object):
     if w < MIN_W or h < MIN_H:
       grid = Grid(w, h)
       grid.put(0, 0, "swd: too small"[:w], "fg_mute")
+      self.state = self.state._replace(confirm=None)  # never answer what cannot be read
       return View(grid, ctx)
     if layout.compact(self.mode, w):
       lines = layout.popup_body(ctx, w, h)
     else:
       lines = layout.cli_body(ctx, w, h)
-    return View(Grid.from_lines(lines, w, h), ctx)
+    grid = Grid.from_lines(lines, w, h)
+    if self.state.confirm is not None:
+      confirm.draw(grid, self.state.confirm)
+    return View(grid, ctx)
 
   def layout_mode(self, w):
     return "popup" if layout.compact(self.mode, w) else "cli"
 
   def apply(self, ev, w=None):
+    self.note = None
     mode = self.mode if w is None else self.layout_mode(w)
     self.state, action = reduce(self.state, self.ids, ev, mode, self.still)
     if mode == "cli" and self.state.open:
@@ -409,17 +425,23 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
         period = frame_period(view.ctx)
         due = now + period
       timeout = max(0.0, min(due, polled + POLL_S) - now)
+      asked = dash.state.confirm
       for ev in term.wait(timeout):
         if ev[0] == "resize":
           cols, rows = term.size()
           dash.set_width(cols)
           full = repaint = True
           continue
+        if dash.state.confirm is not None and dash.state.confirm is not asked and ev[0] != "eof":
+          continue  # typed on: nobody has seen the question yet
         if ev[0] == "click":
           if cols < MIN_W or rows < MIN_H:
             continue
-          view.ctx.selected, view.ctx.open = dash.state  # earlier events in this batch
-          mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2])
+          view.ctx.selected, view.ctx.open, question = dash.state  # earlier events in this batch
+          if question is not None:
+            mapped = confirm.click_event(question, cols, rows, ev[1], ev[2])
+          else:
+            mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2])
           if mapped is None:
             continue
           ev = mapped
@@ -436,6 +458,8 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
         elif action[0] == "jump":
           if jump(dash.rec(action[1]) or {}, popup=mode == "popup") and mode == "popup":
             return 0
+        else:
+          dash.lifecycle.act(action)
       if time.monotonic() >= polled + POLL_S:
         polled = time.monotonic()
         if dash.refresh():
