@@ -1118,14 +1118,14 @@ class DetailTest(LayoutCase):
                       facts=rich_facts(**facts))
       return next(l for l in ls if text(l).strip().startswith("links"))
     part = lambda l, link: text(l)[link[0]:link[1]].strip()  # every glyph here is one cell
-    for b in (base, base + "/"):
-      l = row(jira_base=b)
+    for b in (base, base + "/", "https://example.invalid", "https://example.invalid/"):
+      l = row(jira_url=b)
       self.assertEqual([u for _, _, u in l.links if "browse" in u], [base + "/AB-1933"] * 2)
       self.assertEqual([part(l, x) for x in l.links][1::2], ["AB-1933", "#2044"])
       self.assertEqual({u for _, _, u in l.links}, {base + "/AB-1933", pr})
       self.assertEqual([cell_style(l, t)[2] for t in ("AB-1933", "+1", "#2044")], ["u", "", "u"])
     for b in (None, "", "file:///tmp/", "example.invalid", "javascript:x//", 5):
-      self.assertEqual({u for _, _, u in row(jira_base=b).links}, {pr}, b)
+      self.assertEqual({u for _, _, u in row(jira_url=b).links}, {pr}, b)
     for bad in (None, "file:///x", "https://x/\x1b[2J", 7):
       self.assertEqual(row({"pr_url": bad}).links, [], bad)
 
@@ -1135,7 +1135,7 @@ class DetailTest(LayoutCase):
 
   def test_the_drill_in_heading_links_too(self):
     ctx = detail_ctx(records=[rich(pr=2044, pr_url="https://example.invalid/pull/2044", jira="AB-1")],
-                     facts=rich_facts(jira_base="https://example.invalid/browse/"))
+                     facts=rich_facts(jira_url="https://example.invalid"))
     top, sub = layout.panel_head(ctx, "1", back=True, w=62)
     self.assertEqual(top.links, [])
     self.assertEqual([text(sub)[a:b].strip() for a, b, _ in sub.links][1::2], ["AB-1", "#2044"])

@@ -1073,7 +1073,7 @@ class PtyTest(Env):
     with open(opener, "w") as f:
       f.write('#!/bin/sh\nprintf "%%s|%%s\\n" "$#" "$1" >> "%s"\n' % self.log)
     os.chmod(opener, 0o755)
-    config.set("jira_base", "https://example.invalid/browse/")
+    config.set("jira_url", "https://example.invalid")
     env = dict({"SWD_OPENER": opener}, **env)
     with mock.patch.dict(os.environ, env):
       p = self.start(records=[rec("1", jira="AB-1", pr=7, pr_url="https://example.invalid/pull/7"),

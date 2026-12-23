@@ -23,9 +23,17 @@ def safe(url):
   return url if isinstance(url, str) and len(url) <= MAX and _SAFE.match(url) else None
 
 
-def jira_url(base, key):
-  """The page of a Jira key under the `jira_base` setting, None without a usable one."""
-  return safe(base.rstrip("/") + "/" + key) if safe(base) and key else None
+def jira_base(site):
+  """The address in front of a Jira key, for the `jira_url` setting: the site, with or without
+  /browse, as lidless takes it. None without a usable one."""
+  base = safe(site) and site.rstrip("/")
+  return safe(base if base.endswith("/browse") else base + "/browse") if base else None
+
+
+def jira_url(site, key):
+  """The page of a Jira key on that site, None without one."""
+  base = jira_base(site)
+  return safe(base + "/" + key) if base and key else None
 
 
 def _clients():

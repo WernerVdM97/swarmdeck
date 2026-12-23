@@ -27,9 +27,11 @@ class SafeTest(unittest.TestCase):
                 "https://x/" + "a" * links.MAX):
       self.assertIsNone(links.safe(bad), repr(bad))
 
-  def test_a_jira_page_sits_under_the_base(self):
-    for base in ("https://example.invalid/browse", "https://example.invalid/browse/"):
-      self.assertEqual(links.jira_url(base, "AB-1"), URL)
+  def test_a_jira_page_sits_under_browse_on_the_site(self):
+    for site in ("https://example.invalid", "https://example.invalid/", "https://example.invalid/browse",
+                 "https://example.invalid/browse/"):
+      self.assertEqual(links.jira_url(site, "AB-1"), URL)
+    self.assertEqual(links.jira_url("https://example.invalid/jira", "AB-1"), "https://example.invalid/jira/browse/AB-1")
     for base, key in (("", "AB-1"), (None, "AB-1"), ("example.invalid", "AB-1"), (URL, None), (URL, "A B")):
       self.assertIsNone(links.jira_url(base, key), (base, key))
 

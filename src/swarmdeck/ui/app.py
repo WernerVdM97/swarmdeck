@@ -355,7 +355,7 @@ class Dash(object):
                       toggles={"est": settings.get_bool("estimator", False),
                                "bell": bell_on(settings)},
                       git=git, jira_projects=settings.get_str("jira_projects"),
-                      jira_base=settings.get_str("jira_base"))
+                      jira_url=settings.get_str("jira_url"))
     from swarmdeck import estimator  # the footer's est pill shows the month's spend, on or off
     self.facts["estimator"] = estimator.status(now, settings)
     return True
