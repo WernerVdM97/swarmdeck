@@ -276,10 +276,12 @@ class Ctx(object):
   """Everything a render reads. records: swd records (invalid and gone ones are ignored);
   facts: see the module doc; tier: glyphs.NERD or PLAIN; now: epoch seconds; selected:
   an agent id; t_ms: animation clock in milliseconds, None for a still frame; open: the
-  popup shows the selected agent's detail instead of the list (Space toggles it)."""
+  popup shows the selected agent's detail instead of the list (Space toggles it); exited: rows
+  for background sessions that only their harness still lists (harness.exited), never counted.
+  note: a line that takes the footer's place."""
 
   def __init__(self, records, facts=None, tier=glyphs.NERD, now=None, selected=None, t_ms=None,
-               rollups=None, open=False):
+               rollups=None, open=False, exited=()):
     if tier not in glyphs.TIERS:
       raise ValueError("unknown tier %r" % (tier,))
     self.facts = facts if isinstance(facts, dict) else {}
@@ -288,7 +290,7 @@ class Ctx(object):
     self.selected = selected
     self.t_ms = t_ms
     self.open = bool(open)
-    self.note = None  # a line that takes the footer's place
+    self.note = None
     live = [r for r in (records or []) if state.valid_record(r) and r["state"] != state.GONE]
     live = state.mark_cold(live, self.facts.get("cache"), self.now)
     self.records = live
@@ -305,11 +307,12 @@ class Ctx(object):
       (self.headless if state._headless(r) else self.agents).append(a)
     for group in (self.agents, self.headless):
       group.sort(key=lambda a: (state.urgency_rank(a.st), _window_key(a.rec.get("window")), a.id))
-    self.order = self.agents + self.headless  # as listed, and as the cursor moves
+    self.exited = sorted((Agent(r, [], self.facts) for r in exited), key=lambda a: (-(a.since or 0), a.id))
+    self.order = self.agents + self.headless + self.exited  # as listed, and as the cursor moves
     self.orphans = [r for r in live if r.get("parent") and r["parent"] not in ids]
 
   def agent(self, agent_id):
-    """The top-level agent with that id, headless ones included, or None."""
+    """The top-level agent with that id, headless and exited ones included, or None."""
     return next((a for a in self.order if a.id == agent_id), None) if agent_id else None
 
   @property
@@ -573,7 +576,7 @@ def _item(ctx, a, w, sel):
   left.cat(_portrait(ctx, a)).add(" ").add(_sglyph(ctx, a.st), _scol(a.st), None, "b").add(" ")
   right = _meta(ctx, a)
   room = w - left.w - right.w - 2  # line 1 keeps clear of line 2's meta
-  main = _clip(L().add(_title(a, room), "fg", None, "b"), room)
+  main = _clip(L().add(_title(a, room), "fg_mute" if a.rec.get("exited") else "fg", None, "b"), room)
   sub = _clip(_git_line(ctx, a), room)
   return [_finish(L(bg).cat(left).cat(main).to(w)),
           _finish(L(bg).sp(left.w).cat(sub).to(w - right.w).cat(right))]
@@ -630,19 +633,25 @@ def agent_list(ctx, w):
   return _listing(ctx, ctx.agents, w)
 
 
-def headless_list(ctx, w):
-  """The headless group under its heading; empty when there is none."""
-  if not ctx.headless:
+def _group(ctx, name, agents, w):
+  """A group under its heading; empty when there is none."""
+  if not agents:
     return _listing(ctx, (), w)
-  head = L().add(" " + _gi(ctx, "chevron"), "fg_faint").add("headless", "fg_dim", None, "b")
-  return _listing(ctx, ctx.headless, w, [head])
+  head = L().add(" " + _gi(ctx, "chevron"), "fg_faint").add(name, "fg_dim", None, "b")
+  return _listing(ctx, agents, w, [head])
+
+
+def headless_list(ctx, w):
+  return _group(ctx, "headless", ctx.headless, w)
 
 
 def visible_list(ctx, w, avail):
-  """(Listing of both groups, the row it is scrolled to). It scrolls by whole items, so that the
+  """(Listing of all groups, the row it is scrolled to). It scrolls by whole items, so that the
   selected agent is in view, from its first row when it does not fit."""
-  r, h = agent_list(ctx, w), headless_list(ctx, w)
-  if h.lines:
+  r = agent_list(ctx, w)
+  for h in (headless_list(ctx, w), _group(ctx, "exited", ctx.exited, w)):
+    if not h.lines:
+      continue
     gap = [L()] if r.lines else []
     n = len(r.lines) + len(gap)
     sel = (h.sel_end + n, h.sel_start + n) if h.sel_end else (r.sel_end, r.sel_start)
@@ -659,6 +668,8 @@ def _doing(ctx, a):
   """The activity line: the running tool, what a waiting or failed agent says, quiet time,
   the subagents a resting parent waits on."""
   st = a.st
+  if a.rec.get("exited"):
+    return L().add("exited", "fg_mute", None, "i")
   if st == "running" and a.tool:
     t = a.tool + (" " + fmt_age(ctx.age(a.tool_since)) if a.tool_since is not None else "")
     return L().add(_gi(ctx, "tool"), "fg_mute").add(t, "fg_dim")

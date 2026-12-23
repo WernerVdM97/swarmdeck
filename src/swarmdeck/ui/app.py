@@ -15,6 +15,8 @@ Keys:
   space              compact: open or close the drill-in
   right l / left h   compact: open / close the drill-in (esc closes it too)
   e  b               toggle the estimator / the bell and banner (written to swd.conf)
+  s                  stop the selected background session, after a yes
+  x                  remove it from the list until it is active again
   r                  reset: clear stale rows and finished subagents, after a yes
   ctrl-l             repaint
   q esc ctrl-c       quit (esc closes an open drill-in first)
@@ -42,7 +44,7 @@ import subprocess
 import sys
 import time
 
-from swarmdeck import config, gitinfo, harness, ledger, state, statusfeed, store, tabname, tmuxio
+from swarmdeck import config, gitinfo, harness, ledger, shown, state, statusfeed, store, tabname, tmuxio
 from swarmdeck.ui import confirm, glyphs, layout, lifecycle
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
@@ -143,6 +145,8 @@ def reduce(st, ids, ev, mode, still=()):
     return st, ("toggle", "bell")
   if k == "r":
     return st, ("reset",)
+  if k in ("s", "x") and st.selected in ids:
+    return st, ("stop" if k == "s" else "hide", st.selected)
   if k == "ctrl-l":
     return st, ("redraw",)
   return st, None
@@ -298,7 +302,7 @@ class Dash(object):
     self.state = State(None, False)
     self.note = None
     self.lifecycle = lifecycle.Lifecycle(self)
-    self.records = []
+    self.records, self.exited = [], []
     self.facts = {}
     self.ids = []
     self.still = set()
@@ -316,6 +320,7 @@ class Dash(object):
 
   def _signature(self):
     return (_mtime(store.agents_dir()), _mtime(config.path()), _mtime(statusfeed.facts_path()),
+            _mtime(shown.hidden_path()),
             tuple(_mtime(p) for p in ledger.day_paths(7, self.clock())))
 
   def refresh(self, force=False):
@@ -326,10 +331,13 @@ class Dash(object):
     if not force and sig == self._sig and self._loaded is not None and now - self._loaded < RELOAD_S:
       return False
     self._sig, self._loaded = sig, now
-    self.records = tmuxio.local_records([r for r in store.load_all() if r.get("state") != state.GONE])
+    stored = [r for r in store.load_all() if r.get("state") != state.GONE]
+    shown.prune(stored)  # the tick does it too, but only tmux runs one
+    self.records = shown.visible(tmuxio.local_records(stored))
+    self.exited = self.lifecycle.exited(stored)
     settings = config.load()
     git = {}
-    for r in self.records:
+    for r in self.records + self.exited:
       if r.get("cwd") and not r.get("parent"):
         f = gitinfo.facts(r["cwd"])
         if not f.get("repo") and r.get("repo") and isinstance(r.get("repo_cwd"), str):
@@ -359,13 +367,13 @@ class Dash(object):
     self.refresh(force=True)
 
   def rec(self, agent_id):
-    return next((r for r in self.records if r["id"] == agent_id), None)
+    return next((r for r in self.records + self.exited if r["id"] == agent_id), None)
 
   def view(self, w, h):
     now = self.clock()
     live = [state.derive_quiet(r, now) for r in self.records]
     t_ms = int(now * 1000) if self.tier == glyphs.NERD else None
-    ctx = layout.Ctx(live, facts=self.facts, tier=self.tier, now=now, t_ms=t_ms)
+    ctx = layout.Ctx(live, facts=self.facts, tier=self.tier, now=now, t_ms=t_ms, exited=self.exited)
     ctx.note = self.note
     ids = [a.id for a in ctx.order]
     self.still = _still(ctx)
@@ -462,7 +470,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
           dash.lifecycle.act(action)
       if time.monotonic() >= polled + POLL_S:
         polled = time.monotonic()
-        if dash.refresh():
+        if dash.refresh() | dash.lifecycle.poll():
           repaint = True
 
 

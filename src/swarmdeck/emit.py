@@ -281,8 +281,9 @@ def _stage(old, new, box, lifts=False):
       return new
     found = alert.decide(old, new, _settings(box), time.time(), lifts=lifts)
     if found is not None:
-      from . import tmuxio
-      if not tmuxio.local_records([new]):  # another server's agent: its own hook rings
+      from . import shown, tmuxio
+      # another server's agent: its own hook rings
+      if not tmuxio.local_records([new]) or shown.is_hidden(new):
         found = None
   marker = alert.next_marker(new, found)
   if found is None and marker == new.get("alerted"):
@@ -303,10 +304,12 @@ def release_held(now, box):
   of a turn and its subagents are stored does not matter."""
   if not _in_tmux():
     return
-  from . import tmuxio
+  from . import shown, tmuxio
   for top, subs in state._families(live(store.load_all())):
     since = top.get("alert_held")
     if since is None or top["state"] != "done" or state.working(top, subs) or not tmuxio.local_records([top]):
+      continue
+    if shown.is_hidden(top):
       continue
     ends = [s["state_since"] for s in subs if state.finite_number(s.get("state_since")) and s["state_since"] > since]
     due = max(ends) if ends else now - HELD_SETTLE  # unknown: cleared, or ended without a trace

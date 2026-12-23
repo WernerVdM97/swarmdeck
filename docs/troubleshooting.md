@@ -11,7 +11,9 @@ Start with `swd doctor`, run inside tmux so the tmux line is checked.
 - Tabs look stale after editing your tmux config: reload it with `tmux source-file`.
 - A background subagent finishing injects a `<task-notification>` prompt. swd treats it as the same run: the clock, plan and subagents stay, and a run that had finished resumes. Subagent `SessionStart`, `PreCompact` and `PostCompact` events are ignored, so they cannot reset the parent.
 - Enter on a background session does nothing: `claude` is not on the PATH swd was started with, or that version has no `claude attach` (check `claude attach --help`).
+- `s` in the dashboard says that this version of claude has no stop command: check `claude stop --help`. The PATH that counts is the one swd was started with.
 - Rows that stay although their agent is long over: press `r` in the dashboard, or drop one with `swd clear ID`.
+- A background session is missing: you may have removed it with `x`. It is back when it is active again; to see it sooner delete `hidden.json` in the state folder.
 - After a tmux server restart, pane ids start again at `%0`. Records are stamped with the server's pid (from `$TMUX`), so `swd tick` drops an earlier server's agents even when their pane id is live again; a record from before the stamp existed relies on Claude's pid.
 - `swd doctor` reports `paths` as `warn`: an old `~/.local/state/swd` or `~/.config/swarm-dash` is still there beside the new `swarmdeck` folders. swd copies the old paths and never changes or removes them, so this is only a reminder. The new ones are in use; delete the old ones once the old swd is gone.
 - A `jira_projects` key shows odd text such as `UTF-8` as a Jira key: set `jira_projects` to your project keys.

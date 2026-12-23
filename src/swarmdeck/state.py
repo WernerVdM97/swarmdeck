@@ -63,7 +63,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
-                       "drift", "drift_text", "resume_run", "home", "face", "cold"])
+                       "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
@@ -199,6 +199,9 @@ def apply_event(rec, ev):
     r["state_since"] = ts
     r.pop("alert_held", None)
   r["state"] = to
+  if ((cur not in _ACTIVE and to in _ACTIVE and name != "compact") or (name == "prompt" and not ev.get("resume_run"))
+      or (cur != to and to in _BUBBLE)):
+    r["active_at"] = ts  # when it last came to life or needed the user, see shown.py
   # run_since: start of the current run; survives waiting/quiet gaps, kept into done.
   # resume_run (a background task reporting back) carries a done run on instead
   resume = bool(ev.get("resume_run")) and cur == "done" and to == "running" and "run_since" in r

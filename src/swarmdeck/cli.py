@@ -30,6 +30,8 @@ Keys: up/down move, Enter jumps to the pane, Space or right/left open and close 
 (compact layout), e and b toggle the estimator and the bell and banner, q or Esc quits (Esc
 closes a drill-in first). Tap a face or state glyph to jump, elsewhere on a row to drill in.
 
+  s   stop the selected background session (asks first)
+  x   remove it from swd's lists until it is active again; nothing is stopped or deleted
   r   reset: clear stale rows and finished subagents (asks first); no agent is stopped
 
 A question takes y or a tap on (y)es; anything else means no.
@@ -176,7 +178,7 @@ def cmd_ls(args):
       as_json = True
     else:
       raise Usage("ls takes only --json")
-  records = emit.live(store.load_all())
+  records = shown.visible(emit.live(store.load_all()))
   agents, headless = _tree(records)
   records = shown.shown(records)
   if as_json:
@@ -261,6 +263,7 @@ def _tick_work():
     for h, mine, procs in f.looks:
       h.settle(mine, f.table, procs, now)
     tabname.sweep(f.table)
+  shown.prune(store.load_all())
   for i in state.purge_gone(store.load_all(), now):
     store.update(i, lambda cur: None if cur and state.purge_gone([cur], now) else cur)
   store.sweep_tmp()

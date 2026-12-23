@@ -27,15 +27,19 @@
 
 ## Dashboard keys
 
-Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `r` resets (below), `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
+Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `s`, `x` and `r` stop, remove and reset (below), `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
 
 Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). A headless run has no pane, so its face opens it too. In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, and the wheel scrolls.
 
-### Reset
+### Stop, remove, reset
 
+- `s` stops the selected background session with its harness's own command (`claude stop`, which keeps the conversation). It asks first. A session in a pane is yours to end there.
+- `x` removes the selected background session, running or exited, from everything swd shows. It only hides: nothing is stopped or deleted, so it does not ask. The session is back as soon as it gets a prompt, starts working or needs you. One that is removed while it works stays away, and quiet, until its next prompt or question.
 - `r` clears rows that are over, and asks first with a count per kind: what `swd tick` would drop, an older agent of a pane that shows a newer one in the same process, an agent without a pane that has no process on record, and the finished subagents of live agents. No agent is stopped. Unlike `swd clear --all` it keeps every agent whose process is alive.
 
 The question is a box with a `(y)es` and a `(n)o` tile: `y` or a tap on yes goes ahead, anything else, Esc included, means no. What came of it shows in the footer until the next key.
+
+Background sessions that have exited are a group of their own at the end of the list, as their harness lists them (`claude agents`). swd asks when the dashboard opens, when a background session goes and every 5 minutes. They count nowhere and `swd ls` leaves them out. Enter opens one again.
 
 ## Doctor
 

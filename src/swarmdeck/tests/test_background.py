@@ -14,6 +14,7 @@ from unittest import mock
 from swarmdeck import bg_claude, cli, emit, harness, state, store, tmuxio
 from swarmdeck.tests.test_hook_claude import ENV, FIXTURES, SID, HookBase, doc_payload, fx
 from swarmdeck.tests.tmuxharness import ServerBase, cleanup, tmux, wait_for
+from swarmdeck.ui import app
 
 BG = "54d47e0c-294c-46d7-8433-933f06895eed"
 FORK = "219bdf8a-87db-4158-820a-ae3acafe6c70"
@@ -458,6 +459,39 @@ class StopTest(ClaudeBase):
     with mock.patch.object(bg_claude, "stop", return_value=(True, "")) as stop:
       self.assertEqual(harness.of(self.rec_).stop(self.rec_), (True, ""))
     stop.assert_called_once_with(self.rec_)
+
+
+class DashboardTest(BgBase):
+  """The dashboard through the real adapter, on a stand-in for the `claude` command."""
+
+  def test_an_exited_session_is_listed_and_a_running_one_stopped(self):
+    log, fake = os.path.join(self.tmp, "log"), os.path.join(self.tmp, "claude")
+    with open(fake, "w") as f:
+      f.write("""#!/bin/sh
+echo "$*" >> '%s'
+case "$*" in
+  "agents --json --all") echo '%s' ;;
+  "stop --help") echo 'Usage: claude stop <id>' ;;
+  "stop 54d47e0c") ;;
+  *) exit 1 ;;
+esac
+""" % (log, json.dumps([dict(ListTest.EXITED, id="219bdf8a", sessionId=FORK)])))
+    os.chmod(fake, 0o755)
+    self.bg(pid=self.DEAD)
+    with mock.patch.dict(os.environ, {"SWD_CLAUDE": fake, "SWD_CONFIG": os.path.join(self.tmp, "conf")}):
+      d = app.Dash("popup", tier="plain")
+      d.refresh(force=True)
+      d.view(62, 23)
+      for ev in (("key", "s"), ("answer", True)):
+        d.lifecycle.act(d.apply(ev, 62))
+      wait_for(lambda: d.lifecycle.poll() and not d.lifecycle.stopping, timeout=15)
+      wait_for(lambda: d.lifecycle.poll() or d.exited, timeout=15)
+      with open(log) as f:
+        calls = f.read().splitlines()
+    self.assertEqual([c for c in calls if c.startswith("stop")], ["stop --help", "stop 54d47e0c"])
+    self.assertFalse([c for c in calls if c.startswith("rm")])
+    self.assertEqual(self.rec(BG)["state"], "gone")
+    self.assertEqual([r["title"] for r in d.exited], ["Fix the import"])
 
 
 class PublishTest(BgBase):

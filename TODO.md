@@ -17,8 +17,10 @@ None open.
 
 ## Headless and background sessions
 
+- [x] Stop (`s`, `claude stop`) and remove (`x`, hides only, never `claude rm`) from the dashboard, and exited sessions in its list
 - [ ] Background sessions, what is left
-  - stop and remove from the dashboard (`claude stop`, `claude rm`)
+  - not checked with a real session: what `claude stop` prints and exits with, whether it fires `SessionEnd`, and stopping one that a pane shows
+  - `s`, `x` and `r` are keys only: no tap target on a phone
   - not checked: a viewer that opens another session from agent view. The tab is expected to stay on the first one
   - not checked: `claude --bg` without a prompt, and versions before 2.1.355. Without `parkedJobId` nothing is adopted and the old tab stays frozen
   - `claude attach <name>` is not matched to its pane, only `claude attach <id>`

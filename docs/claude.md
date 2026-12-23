@@ -39,6 +39,7 @@ after the block that counts MCP servers (the payload has no MCP count; leave `--
 - `claude -p` (headless) inherits `$TMUX_PANE` from the pane that started it. swd detects it and records the run as headless, with no pane.
 - Background sessions (`claude --bg`, `/bg`, or the left arrow in a session; checked on 2.1.355) are real agents without a pane. Their hooks carry `$CLAUDE_JOB_DIR` and never `$TMUX_PANE`, even while you are attached. A blank one that Claude keeps ready is left out until it gets a prompt.
 - The left arrow gives the session a new id while the pane's `claude` stays on as its viewer. The new record takes over the tab, with its face, when Claude's own session file says that this pane shows it (`parkedJobId`; older versions do not write it, and then the tab stays as it was). If you open another session from that viewer, the tab stays on the first one.
+- The dashboard lists exited background sessions from `claude agents --json --all` and stops a running one with `claude stop <id>` (checked on 2.1.357: the listing, and the help of `stop`). It never runs `claude rm`. The listing covers one config folder, the one `CLAUDE_CONFIG_DIR` names where swd runs.
 - A pane that runs `claude attach` gets the session's tab at the next `swd tick`, within about 10 s. Attaching by name instead of id is not recognised.
 - `swd tick` drops a record whose `claude` still runs but no longer in the pane it was recorded in.
 - The trust dialog in a new project defaults to "No, exit"; no hook runs until you accept.

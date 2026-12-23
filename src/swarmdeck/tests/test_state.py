@@ -392,7 +392,7 @@ class TombstoneTest(unittest.TestCase):
 
   def test_revived_record_carries_nothing_from_the_tombstone(self):
     _, r = state.apply_event(self.gone(), ev("spawn", ts=200.0))
-    self.assertEqual(set(r), {"id", "state", "state_since", "ts", "run_since"})
+    self.assertEqual(set(r), {"id", "state", "state_since", "ts", "run_since", "active_at"})
 
   def test_gone_is_not_in_any_rollup(self):
     recs = [agent("1", "running", "@1"), agent("2", "gone", "@1"),

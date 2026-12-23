@@ -1,13 +1,19 @@
-"""Reset from the dashboard."""
+"""Reset, stop and remove from the dashboard, with the made-up harness of test_harness."""
+import io
+import contextlib
+import json
 import os
+import sys
+import textwrap
+import time
 import unittest
 from unittest import mock
 
-from swarmdeck import emit, harness, store
-from swarmdeck.ui import app
+from swarmdeck import cli, emit, harness, rollup, shown, state, store, tmuxio
+from swarmdeck.ui import app, glyphs, lifecycle
 
 from .test_app import MARK, Env, Pty, rec
-from .test_harness import Fake, bg
+from .test_harness import Fake, bg, session
 
 DEAD = 2 ** 22 + 12345
 
@@ -33,6 +39,19 @@ class LifeBase(Env):
       if action:
         d.lifecycle.act(action)
       d.view(62, 23)
+
+  def settle(self, d):
+    """Wait for the threads and take what they found."""
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+      for t in (d.lifecycle.stopping, d.lifecycle.listing):
+        while t and not t.done and time.monotonic() < end:
+          time.sleep(0.01)
+      d.lifecycle.poll()
+      if not d.lifecycle.stopping and not d.lifecycle.listing:
+        d.view(62, 23)
+        return
+    self.fail("the threads did not finish")
 
   def text(self, d):
     return "\n".join(d.view(62, 23).grid.rows())
@@ -106,13 +125,304 @@ class ResetTest(LifeBase):
     self.assertEqual(self.ids(), {"late"})
 
 
+# ---------- stop ----------
+
+class StopTest(LifeBase):
+  def test_yes_stops_it_and_ends_the_record_and_its_subagents(self):
+    d = self.dash(bg("a", "running", pid=DEAD), rec("s", "running", parent="a"), rec("o", "idle"))
+    d.state = d.state._replace(selected="a")
+    self.press(d, "s")
+    text = self.text(d)
+    for part in ("Stop title a?", "still working", "A fake never forgets."):
+      self.assertIn(part, text)
+    self.assertEqual(self.fake.asked, [])
+    self.press(d, "y")
+    self.assertIn("stopping title a", self.text(d))
+    self.settle(d)
+    self.assertIn(("stop", "h-a"), self.fake.asked)
+    self.assertEqual(self.ids(), {"o"})
+    self.assertEqual(store.load("a")["state"], "gone")  # a late hook cannot bring it back
+    self.assertIn("stopped title a", self.text(d))
+
+  def test_no_stops_nothing(self):
+    d = self.dash(bg("a", pid=DEAD))
+    for key in ("n", "esc", "s"):
+      self.press(d, "s", key)
+    self.assertIsNone(d.lifecycle.stopping)
+    self.assertEqual((self.fake.asked, self.ids()), ([], {"a"}))
+
+  def test_a_refusal_keeps_the_record_and_says_why(self):
+    self.fake.result = (False, "no such session")
+    d = self.dash(bg("a", pid=DEAD))
+    self.press(d, "s", "y")
+    self.settle(d)
+    self.assertEqual(self.ids(), {"a"})
+    self.assertIn("not stopped: no such session", self.text(d))
+
+  def test_a_stop_that_raises_is_a_refusal(self):
+    d = self.dash(bg("a", pid=DEAD))
+    with mock.patch.object(self.fake, "stop", side_effect=RuntimeError("boom")):
+      self.press(d, "s", "y")
+      self.settle(d)
+    self.assertEqual(self.ids(), {"a"})
+    self.assertIn("could not stop it", self.text(d))
+
+  def test_a_process_that_lives_on_keeps_its_record(self):
+    d = self.dash(bg("a"))  # this test's own process
+    with mock.patch.object(lifecycle, "END_WAIT", 0.1):
+      self.press(d, "s", "y")
+      self.settle(d)
+    self.assertEqual(self.ids(), {"a"})
+    self.assertIn("title a is still shutting down", self.text(d))
+
+  def test_unless_its_harness_lists_it_as_exited(self):
+    self.fake.listed = [session("a")]
+    d = self.dash(bg("a"))
+    with mock.patch.object(lifecycle, "END_WAIT", 0.1):
+      self.press(d, "s", "y")
+      self.settle(d)
+    self.assertEqual((self.ids(), [r["id"] for r in d.exited]), (set(), ["a"]))
+
+  def test_what_cannot_be_stopped_is_explained(self):
+    self.fake.listed = [session("z")]
+    d = self.dash(rec("p"), bg("q", source="pi"))
+    self.settle(d)
+    for i, why in (("p", "only a background session can be stopped"), ("q", "only a background session"),
+                   ("z", "already exited")):
+      d.state = d.state._replace(selected=i)
+      self.press(d, "s")
+      self.assertIsNone(d.state.confirm)
+      self.assertIn(why, self.text(d))
+
+  def test_the_loop_stays_free_while_it_stops(self):
+    d = self.dash(bg("a", pid=DEAD), bg("b", pid=DEAD))
+    with mock.patch.object(self.fake, "stop", side_effect=lambda r: time.sleep(0.5) or (True, "")):
+      t = time.monotonic()
+      self.press(d, "s", "y")
+      self.assertLess(time.monotonic() - t, 0.4)
+      self.press(d, "s")
+      self.assertIn("still stopping another one", self.text(d))
+      self.settle(d)
+
+
+# ---------- remove ----------
+
+class HideTest(LifeBase):
+  def event(self, id, name, **kw):
+    ev = dict({"id": id, "event": name, "ts": time.time() + 1}, **kw)
+    self.assertEqual(emit.apply(ev), "applied")
+
+  def test_it_goes_at_once_and_only_from_view(self):
+    d = self.dash(bg("a"), rec("s", "done", parent="a"), bg("b"))
+    self.press(d, "x")
+    self.assertIsNone(d.state.confirm)
+    self.assertEqual([r["id"] for r in d.records], ["b"])
+    self.assertEqual(self.ids(), {"a", "b", "s"})
+    self.assertIn("removed title a until it is active again", self.text(d))
+    self.assertEqual(self.fake.asked, [])
+
+  def test_every_surface_leaves_it_out(self):
+    self.save([bg("a", "waiting"), bg("b")])
+    shown.hide(store.load("a"))
+    emit.publish(store.load_all())
+    with open(rollup.path()) as f:
+      self.assertEqual(f.read(), "idle\n-1\n")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      cli.cmd_ls(["--json"])
+    data = json.loads(out.getvalue())
+    self.assertEqual(([a["id"] for a in data["agents"]], data["rollup"]["total"]), (["b"], 1))
+
+  def test_the_mark_outlives_the_dashboard_and_the_record(self):
+    self.fake.listed = [session("a")]
+    d = self.dash(bg("a"))
+    self.press(d, "x")
+    emit.apply({"id": "a", "event": "end", "ts": time.time() + 1})
+    store.delete("a")
+    d = self.dash()
+    self.settle(d)
+    self.assertEqual((d.records, d.exited), ([], []))
+
+  def test_it_comes_back_when_it_works_or_asks(self):
+    for name, kw in (("prompt", {}), ("tool_start", {"tool": "Bash", "tool_id": "t"}), ("wait", {}), ("error", {}),
+                     ("spawn", {})):
+      self.save([bg("a")])
+      shown.hide(store.load("a"))
+      self.assertEqual(shown.visible(store.load_all()), [])
+      self.event("a", name, **kw)
+      self.assertEqual([r["id"] for r in shown.visible(store.load_all())], ["a"], name)
+
+  def test_looking_at_it_or_compacting_is_no_activity(self):
+    self.save([bg("a", "done")])
+    shown.hide(store.load("a"))
+    self.event("a", "seen")
+    self.event("a", "compact")
+    self.assertEqual(shown.visible(store.load_all()), [])
+
+  def test_one_removed_at_work_stays_away_until_its_next_run_or_a_question(self):
+    self.save([bg("a", "idle", age=90)])
+    self.event("a", "prompt", ts=time.time() - 60)
+    shown.hide(store.load("a"))
+    for name in ("tool_start", "tool_end", "done"):
+      self.event("a", name, tool="Bash", tool_id="t")
+    self.assertEqual(shown.visible(store.load_all()), [])
+    self.event("a", "prompt")
+    self.assertEqual(len(shown.visible(store.load_all())), 1)
+
+  def test_a_subagent_that_asks_brings_its_session_back(self):
+    self.save([bg("a", "running", age=90), rec("s", "running", parent="a", age=90)])
+    shown.hide(store.load("a"))
+    self.event("s", "tool_start", tool="Bash", tool_id="t")
+    self.assertEqual(shown.visible(store.load_all()), [])
+    self.event("s", "wait")
+    self.assertEqual([r["id"] for r in shown.visible(store.load_all())], ["a", "s"])
+    shown.prune(store.load_all())
+    self.assertEqual(shown._marks(), {})
+
+  def test_a_hidden_session_rings_only_when_it_needs_you(self):
+    found = mock.Mock(marker={"at": 1})
+    run, now = bg("a", "running", age=90), time.time()
+    shown.hide(run)
+    with mock.patch.object(emit, "_in_tmux", return_value=True), \
+         mock.patch.object(tmuxio, "local_records", lambda recs: recs), \
+         mock.patch.object(emit.alert, "decide", return_value=found):
+      for event, rings in (("done", 0), ("wait", 1)):
+        box = {}
+        emit._stage(run, state.apply_event(run, {"id": "a", "event": event, "ts": now + 1})[1], box)
+        self.assertEqual(len(box.get("alerts", ())), rings, event)
+
+  def test_the_mark_falls_so_that_it_shows_again_once_it_exits(self):
+    self.fake.listed = [session("a")]
+    self.save([bg("a")])
+    shown.hide(store.load("a"))
+    self.event("a", "prompt")
+    cli._tick_work()
+    self.assertEqual(shown._marks(), {})
+    store.delete("a")
+    d = self.dash()
+    self.settle(d)
+    self.assertEqual([r["id"] for r in d.exited], ["a"])
+
+  def test_a_session_in_a_pane_is_not_removed(self):
+    d = self.dash(rec("p"))
+    self.press(d, "x")
+    self.assertEqual([r["id"] for r in d.records], ["p"])
+    self.assertIn("only a background session can be removed", self.text(d))
+
+  def test_a_state_folder_that_cannot_be_written(self):
+    d = self.dash(bg("a"))
+    with mock.patch.object(shown, "hide", side_effect=OSError("read-only")):
+      self.press(d, "x")
+    self.assertEqual([r["id"] for r in d.records], ["a"])
+    self.assertIn("could not save", self.text(d))
+
+  def test_junk_in_the_file_hides_nothing(self):
+    self.save([bg("a")])
+    for junk in ("[]", "{", '{"fake:h-a": "x"}', '{"fake:h-a": null}'):
+      with open(shown.hidden_path(), "w") as f:
+        f.write(junk)
+      self.assertEqual(len(shown.visible(store.load_all())), 1, junk)
+    shown.hide(store.load("a"))
+    self.assertEqual(shown.visible(store.load_all()), [])
+    self.assertEqual(os.stat(shown.hidden_path()).st_mode & 0o777, 0o600)
+
+  def test_the_oldest_marks_go_first(self):
+    with mock.patch.object(shown, "MAX_HIDDEN", 3):
+      for i in range(5):
+        shown.hide({"source": "fake", "bg": str(i)}, now=100.0 + i)
+    self.assertEqual(sorted(shown._marks()), ["fake:2", "fake:3", "fake:4"])
+
+
+# ---------- exited sessions ----------
+
+class ExitedTest(LifeBase):
+  def test_they_are_listed_last_and_never_counted(self):
+    self.fake.listed = [session("old", since=100.0), session("new", since=900.0), session("on", alive=True),
+                        session("a")]
+    d = self.dash(bg("a"), rec("hl", headless=True, pane=None))
+    self.settle(d)
+    ctx = d.view(62, 23).ctx
+    self.assertEqual([a.id for a in ctx.order], ["a", "hl", "new", "old"])
+    self.assertEqual(ctx.rollups["total"], 1)
+    rows = d.view(62, 23).grid.rows()
+    self.assertTrue(any(r.strip().startswith("exited") for r in rows))
+    self.assertTrue(any("title new" in r for r in rows))
+
+  def test_it_can_be_removed_and_opened_but_not_stopped(self):
+    self.fake.listed = [session("z")]
+    d = self.dash()
+    self.settle(d)
+    self.assertEqual(d.state.selected, "z")
+    self.assertEqual(d.apply(("key", "enter"), 62), ("jump", "z"))
+    app.jump(d.rec("z"))
+    self.assertEqual(self.fake.asked[-1], ("attach", "h-z", False))
+    self.press(d, "space")
+    self.assertIn("exited", self.text(d))
+    self.press(d, "space", "x")
+    self.assertEqual(d.exited, [])
+    self.assertIn("no agents", self.text(d))
+
+  def test_it_moves_to_the_agents_when_it_runs_again(self):
+    self.fake.listed = [session("z")]
+    d = self.dash()
+    self.settle(d)
+    self.save([bg("z", "running")])
+    d.refresh(force=True)
+    self.assertEqual(([r["id"] for r in d.records], d.exited), (["z"], []))
+
+  def test_the_harness_is_asked_again_when_one_has_gone(self):
+    d = self.dash(bg("a"))
+    self.settle(d)
+    asked = lambda: self.fake.asked.count("sessions")
+    self.assertEqual(asked(), 1)
+    d.lifecycle.poll()
+    self.assertIsNone(d.lifecycle.listing)
+    store.delete("a")
+    self.fake.listed = [session("a")]
+    d.refresh(force=True)
+    self.settle(d)
+    self.assertEqual((asked(), [r["id"] for r in d.exited]), (2, ["a"]))
+
+  def test_a_harness_that_cannot_say_keeps_the_last_list(self):
+    self.fake.listed = [session("z")]
+    d = self.dash()
+    self.settle(d)
+    with mock.patch.object(harness, "exited", side_effect=RuntimeError):
+      d.lifecycle.looks = [0.0]
+      self.settle(d)
+    self.assertEqual([r["id"] for r in d.exited], ["z"])
+
+
 # ---------- the real loop ----------
+
+CHILD = textwrap.dedent("""
+  import json, os, sys
+  from swarmdeck import harness
+  from swarmdeck.ui import app
+  LOG = os.environ["FAKE_LOG"]
+  class Fake(harness.Harness):
+    source, stop_note = "fake", "A fake never forgets."
+    def sessions(self):
+      return [harness.Session("gone", "h-gone", False, "title gone", None, 1.0, {})]
+    def can_stop(self, rec):
+      return True
+    def stop(self, rec):
+      with open(LOG, "a") as f:
+        f.write("stop " + rec["bg"] + "\\n")
+      return True, ""
+  harness.ADAPTERS.clear()
+  harness.ADAPTERS["fake"] = Fake()
+  sys.exit(app.run("popup", tier="nerd"))
+""")
+
 
 class LoopTest(Env):
   def start(self, *records, **kw):
+    self.log = os.path.join(self.tmp, "log")
     self.save(records)
-    p = Pty(self, ("--popup", "--tier", "nerd"), kw.get("size", (62, 23)),
-            {"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"]})
+    p = Pty(self, [], kw.get("size", (62, 23)),
+            {"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"], "FAKE_LOG": self.log},
+            cmd=[sys.executable, "-c", CHILD])
     p.wait_for(lambda s: s.find(MARK), what="first paint")
     return p
 
@@ -120,6 +430,31 @@ class LoopTest(Env):
     y = p.screen.find(needle)[0]
     x = p.screen.line(y).index(needle)
     p.send("\x1b[<0;%d;%dM" % (x + 1, y + 1))
+
+  def stopped(self):
+    if not os.path.exists(self.log):
+      return []
+    with open(self.log) as f:
+      return f.read().splitlines()
+
+  def test_stop_by_tap_no_then_yes(self):
+    p = self.start(bg("a", pid=DEAD))
+    p.wait_for(lambda s: s.find("title gone"), what="the exited session")
+    for answer in ("(n)o", "Stop title a?"):  # the tile, then the box itself
+      p.send("s")
+      p.wait_for(lambda s: s.find("(y)es") and s.find("Stop title a?"), what="the question")
+      self.tap(p, answer)
+      p.wait_for(lambda s: not s.find("(y)es"), what="the question gone")
+    self.assertEqual(self.stopped(), [])
+    p.send("s")
+    p.wait_for(lambda s: s.find("(y)es"), what="the question")
+    self.tap(p, "(y)es")
+    p.wait_for(lambda s: s.find("stopped title a"), what="the result")
+    self.assertEqual(self.stopped(), ["stop h-a"])
+    self.assertEqual(store.load("a")["state"], "gone")
+    p.send("q")
+    self.assertEqual(p.wait_exit(), 0)
+    p.assert_restored()
 
   def test_esc_answers_no_and_does_not_quit(self):
     p = self.start(rec("x", pid=DEAD))
@@ -135,15 +470,22 @@ class LoopTest(Env):
     p.wait_for(lambda s: s.find("cleared 1 row"), what="the result")
     self.assertIsNone(store.load("x"))
 
-  def test_a_tap_answers_too(self):
-    p = self.start(rec("x", pid=DEAD))
-    for answer, left in (("(n)o", True), ("(y)es", False)):
-      p.send("r")
-      p.wait_for(lambda s: s.find("(y)es"), what="the question")
-      self.tap(p, answer)
-      p.wait_for(lambda s: not s.find("(y)es"), what="the question gone")
-      p.pump(0.2)
-      self.assertEqual(store.load("x") is not None, left)
+  def test_what_was_typed_before_the_question_showed_is_no_answer(self):
+    p = self.start(bg("a", pid=DEAD))
+    p.send("sy")
+    p.wait_for(lambda s: s.find("(y)es"), what="the question")
+    p.pump(0.3)
+    self.assertEqual(self.stopped(), [])
+    self.assertTrue(p.screen.find("(y)es"))
+
+  def test_a_resize_keeps_the_question(self):
+    p = self.start(bg("a", pid=DEAD))
+    p.send("s")
+    p.wait_for(lambda s: s.find("(y)es"), what="the question")
+    p.resize(100, 30)
+    p.wait_for(lambda s: s.line(1) == glyphs.STRUCT["rule"] * 100 and s.find("(y)es"), what="it again")
+    self.tap(p, "(y)es")
+    p.wait_for(lambda s: s.find("stopped title a"), what="the result")
 
 
 if __name__ == "__main__":
