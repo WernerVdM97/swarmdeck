@@ -362,8 +362,8 @@ def deliver_alerts(box):
 
 
 def apply(ev, box=None):
-  """Apply a validated event under the agent's lock. Returns the status, or None if
-  nothing changed. `box` collects alerts that fell due (see stage_alert)."""
+  """Apply a validated event under the agent's lock. Returns the status, or None if the
+  record did not change. `box` collects alerts that fell due (see stage_alert)."""
   seen = {}
 
   def fn(rec):
@@ -371,13 +371,14 @@ def apply(ev, box=None):
     if e.get("ts") is None:
       # stamped under the lock so it is never older than what is stored
       e = dict(ev, ts=max(time.time(), rec["ts"] if rec else 0))
-    seen["status"], new = state.apply_event(rec, e)
+    status, new = state.apply_event(rec, e)
+    seen["status"] = None if new is rec else status
     if new is rec or e["event"] == "seen":  # the user's doing: it says nothing about the agent
       return new
     return home.pin(new, first=(rec or {}).get("cwd"))
 
   store.update(ev["id"], fn if box is None else stage_alert(fn, box))
-  return seen["status"] if seen.get("status") in ("applied", "gone") else None
+  return seen.get("status")
 
 
 def _first_line(e):

@@ -508,11 +508,26 @@ def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
   return out
 
 
+def heard(rec):
+  """Sorts agents by when they were last heard from themselves. Not by `ts`, which also moves when
+  the user looks at the pane. A record without `heard_at` has had no event since that is kept, so
+  any other was heard from later; two of them can only go by `ts`."""
+  at = rec.get("heard_at")
+  return (1, at) if finite_number(at) else (0, rec["ts"])
+
+
+def owner(records):
+  """The agent a pane belongs to, of the top-level records it has: the one heard from last, then
+  the one started last. Never one that a reset would clear, see _replaced."""
+  start = lambda r: r["start_at"] if finite_number(r.get("start_at")) else 0
+  return max(records, key=lambda r: (heard(r), start(r), r["id"]))
+
+
 def _replaced(r, by):
   """Whether `by` took the place of r in their pane: it was heard from after r was, and did not
   start before it. In doubt (a tie, a record from before these were kept) it did not."""
-  heard, last = by.get("heard_at"), r.get("heard_at", r["ts"])  # ts: r was not heard from later
-  if not finite_number(heard) or not finite_number(last) or heard <= last:
+  known, at = heard(by)
+  if not known or at <= heard(r)[1]:  # when that is a `ts`: r was not heard from later
     return False
   mine, its = r.get("start_at"), by.get("start_at")
   return mine is None or finite_number(mine) and finite_number(its) and its > mine

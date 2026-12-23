@@ -1,5 +1,6 @@
 """What the dashboard's reset clears and keeps: the pure plan, then the records themselves."""
 import os
+import random
 import shutil
 import tempfile
 import time
@@ -9,7 +10,7 @@ from unittest import mock
 from swarmdeck import cli, emit, hook_claude, reap, state, store
 
 from . import tmuxharness as h
-from .tmuxharness import ServerBase
+from .tmuxharness import ServerBase, tmux
 
 
 def tearDownModule():
@@ -154,6 +155,45 @@ class LiveTest(unittest.TestCase):
                                   c=[("spawn", 300)]), {"a": "superseded", "b": "superseded"})
 
 
+class OwnerTest(unittest.TestCase):
+  recs = LiveTest.recs
+  OLD, LIVE = LiveTest.OLD, LiveTest.LIVE
+
+  def owner(self, *recs):
+    a = state.owner(list(recs))["id"]
+    self.assertEqual(state.owner(list(reversed(recs)))["id"], a)
+    return a
+
+  def test_the_one_heard_from_last(self):
+    self.assertEqual(self.owner(*self.recs(old=self.OLD + [("seen", 300)], live=self.LIVE)), "live")
+    self.assertEqual(self.owner(*self.recs(a=self.OLD + [("spawn", 300)], b=self.LIVE)), "a")
+    self.assertEqual(self.owner(*self.recs(old=self.OLD + [("wait", 201)], live=self.LIVE)), "old")
+
+  def test_a_tie_goes_to_the_one_started_last(self):
+    self.assertEqual(self.owner(*self.recs(b=[("spawn", 90), ("done", 100)], a=[("spawn", 100)])), "a")
+
+  def test_one_from_before_this_was_kept_was_heard_from_earlier(self):
+    old, live = self.recs(a=self.OLD + [("seen", 300)], b=self.LIVE)
+    for r in (old, live):
+      del r["heard_at"]
+    self.assertEqual(self.owner(old, live), "a")  # all there is to go by
+    live = state.apply_event(live, {"id": "b", "event": "prompt", "ts": 290})[1]
+    self.assertEqual(self.owner(old, live), "b")
+
+  def test_a_reset_never_clears_it(self):
+    rnd = random.Random(7)
+    for n in range(3000):
+      events = {id: [(rnd.choice(("spawn", "prompt", "done", "wait", "seen")), t)
+                     for t in sorted(rnd.sample(range(100, 112), rnd.randint(1, 4)))] for id in "abc"}
+      recs = [r for r in self.recs(**events) if r]
+      for r in recs:
+        if rnd.random() < 0.2:
+          r.pop("heard_at", None)
+          r.pop("start_at", None)
+      if recs:
+        self.assertNotIn(self.owner(*recs), plan(*recs), events)
+
+
 class PaneTest(ServerBase):
   """The same through the commands and hooks themselves, on a private tmux server."""
 
@@ -173,6 +213,49 @@ class PaneTest(ServerBase):
     f = reap.facts()
     self.assertIn(self.pane_, f.panes)
     return state.plan_reset(f.records, f.alive, f.panes, f.old)
+
+  def option(self, name, scope="-p"):
+    return tmux("show-options", scope + "qv", *(["-t", self.pane_] if scope == "-p" else []), name)[1].strip()
+
+  def seen(self):
+    """The user looks at the pane. (id, state) of the agent its options hold then."""
+    self.assertEqual(cli.cmd_seen(["--pane", self.pane_]), 0)
+    return self.option("@swd_id"), self.option("@swd_state")
+
+  def test_the_tab_and_the_tile_keep_the_live_agent_after_a_look(self):
+    for event, ts in (("spawn", 1), ("prompt", 2), ("done", 3)):
+      self.emit("old", event, ts)
+    for event, ts in (("spawn", 10), ("prompt", 11)):
+      self.emit("live", event, ts)
+    emit.safe_publish()
+    self.assertEqual(self.option("@swd_id"), "live")
+    self.assertEqual(self.seen(), ("live", "running"))
+    self.assertEqual(self.option("@swd_tile_state", "-g"), "running")
+    self.emit("live", "done", 20)
+    self.assertEqual(self.seen(), ("live", "idle"))
+    self.assertEqual(self.cleared(), {"old": "superseded"})
+
+  def test_the_tab_goes_to_a_resumed_session_at_once(self):
+    for event, ts in (("spawn", 1), ("prompt", 2), ("done", 3)):
+      self.emit("a", event, ts)
+    self.emit("b", "spawn", 10)
+    emit.safe_publish()
+    self.assertEqual(self.option("@swd_id"), "b")
+    argv = ["--id", "a", "--event", "spawn", "--ts", str(self.now + 20), "--pane", self.pane_]
+    self.assertEqual(emit.run(argv), 0)
+    self.assertEqual(self.option("@swd_id"), "a")
+    self.assertEqual(self.seen()[0], "a")
+
+  def test_subagents_do_not_decide_whose_pane_it_is(self):
+    def sub(id, parent, ts):
+      emit.apply({"id": id, "event": "tool_start", "tool": "Bash", "ts": self.now + ts, "parent": parent})
+    for id, at in (("z", 1), ("p", 10)):
+      for n, event in enumerate(("spawn", "prompt", "done")):
+        self.emit(id, event, at + n)
+    sub("s1", "p", 20)
+    self.assertEqual(self.seen(), ("p", "delegating"))
+    sub("s2", "z", 40)
+    self.assertEqual(self.seen(), ("p", "delegating"))
 
   def test_a_look_at_the_pane(self):
     for event, ts in (("spawn", 1), ("prompt", 2), ("done", 3)):
