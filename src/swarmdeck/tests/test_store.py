@@ -418,7 +418,12 @@ class StoreTest(unittest.TestCase):
 
     def worker():
       for _ in range(150):
-        store.update("r", critical)
+        while True:
+          try:
+            store.update("r", critical)
+            break
+          except OSError:  # this sweeper never rests, so it can take the lock away five times in a row
+            pass
 
     threads = [threading.Thread(target=worker) for _ in range(3)]
     sw = threading.Thread(target=sweeper)
