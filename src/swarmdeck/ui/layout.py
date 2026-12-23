@@ -1165,16 +1165,15 @@ def _bell_pill(ctx):
 
 
 def footer_spans(ctx, w, mode="popup"):
-  """(footer Line, [(x0, x1, key)] of the est and bell pills). Every pill keeps its place:
-  the day's total, the estimator, the bell, and (wide) faces; a group that does not fit
-  drops from the end. A note takes the place of them all."""
+  """(footer Line, [(x0, x1, key)] of the est and bell pills and the faces chip). Every pill keeps
+  its place: the day's total, the estimator, the bell and faces; a group that does not fit drops
+  from the end. A note takes the place of them all."""
   if ctx.note:
     return L().add(" " + cells.fit(ctx.note, w - 2).rstrip(), "fg_dim"), []
   wide = not compact(mode, w)
   pills = [("est", _est_pill(ctx, wide)), ("bell", _bell_pill(ctx))]
-  groups = [[(None, _total_pill(ctx))], pills]
-  if wide:
-    groups.append([(None, L().add(" " + _gi(ctx, "faces") + "faces ", "fg_dim", GREY))])
+  groups = [[(None, _total_pill(ctx))], pills,
+            [("faces", L().add(" " + _gi(ctx, "faces") + "faces ", "fg_dim", GREY))]]
   l, spans = L(), []
   for g in groups:
     gw = sum(p.w for _, p in g) + len(g) - 1

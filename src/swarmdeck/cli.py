@@ -30,6 +30,7 @@ Keys: up/down move, Enter jumps to the pane, Space or right/left open and close 
 (compact layout), e and b toggle the estimator and the bell and banner, q or Esc quits (Esc
 closes a drill-in first). Tap a face or state glyph to jump, elsewhere on a row to drill in.
 
+  f   the face picker, also a click on the faces chip (see swd faces --help)
   s   stop the selected background session (asks first)
   x   remove it from swd's lists until it is active again; nothing is stopped or deleted
   r   reset: clear stale rows and finished subagents (asks first); no agent is stopped

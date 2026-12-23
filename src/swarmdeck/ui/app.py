@@ -15,6 +15,7 @@ Keys:
   space              compact: open or close the drill-in
   right l / left h   compact: open / close the drill-in (esc closes it too)
   e  b               toggle the estimator / the bell and banner (written to swd.conf)
+  f                  the face picker (ui/picker.py), here in place; leaving it comes back
   s                  stop the selected background session, after a yes
   x                  remove it from the list until it is active again
   r                  reset: clear stale rows and finished subagents, after a yes
@@ -25,8 +26,9 @@ means no.
 Mouse and touch: a tap on an agent's face or state glyph (the first JUMP_X cells of its rows)
 jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI).
 In the drill-in a tap on the heading's face jumps, anywhere else on the heading goes back. A
-needs-you strip jumps; the est and bell pills toggle; the wheel scrolls. A tap on an underlined
-Jira key or PR opens its page in the browser, or copies the link over SSH.
+needs-you strip jumps; the est and bell pills toggle; the faces chip opens the picker; the wheel
+scrolls. A tap on an underlined Jira key or PR opens its page in the browser, or copies the link
+over SSH.
 
 Scope: inside tmux only this server's agents (plus unstamped ones) are listed, and Enter on
 one stamped with another server does nothing; outside tmux the CLI lists them all.
@@ -47,7 +49,7 @@ import sys
 import time
 
 from swarmdeck import config, gitinfo, harness, ledger, links, shown, state, statusfeed, store, tabname, tmuxio
-from swarmdeck.ui import confirm, glyphs, layout, lifecycle
+from swarmdeck.ui import confirm, glyphs, layout, lifecycle, picker
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
 
@@ -92,7 +94,7 @@ def reduce(st, ids, ev, mode, still=()):
   (the popup, a narrow terminal), "cli" for the wide one. Events: ("key", name), ("wheel",
   dy), ("eof",), ("resize",) and the mouse's ("pick", id) (jump), ("open", id), ("back",),
   ("toggle", key), ("url", link). Actions: None, ("jump", id), ("quit",), ("toggle", key),
-  ("redraw",), ("url", link), and lifecycle.py's. While a question waits every event answers
+  ("redraw",), ("url", link), ("faces",), and lifecycle.py's. While a question waits every event answers
   it: ("answer", yes) from the mouse."""
   kind = ev[0]
   if st.confirm is not None and kind != "eof":
@@ -146,6 +148,8 @@ def reduce(st, ids, ev, mode, still=()):
     return st, ("toggle", "est")
   if k == "b":
     return st, ("toggle", "bell")
+  if k == "f":
+    return st, ("faces",)
   if k == "r":
     return st, ("reset",)
   if k in ("s", "x") and st.selected in ids:
@@ -201,7 +205,8 @@ def click_event(frame, x, y, grid=None):
   if cell and cell.link:
     return ("url", cell.link)
   if y == frame.footer_y:
-    return next((("toggle", k) for x0, x1, k in frame.toggles if x0 <= x < x1), None)
+    return next((("key", "f") if k == "faces" else ("toggle", k) for x0, x1, k in frame.toggles if x0 <= x < x1),
+                None)
   if y in frame.back:
     agent_id, jump_x = frame.back[y]
     return ("pick", agent_id) if x < jump_x else ("back",)
@@ -319,11 +324,11 @@ class Dash(object):
   def set_width(self, cols):
     """Pick the tier: the one asked for, else from the client's width (the terminal's own
     in the CLI)."""
-    if self._tier:
-      self.tier = self._tier
-    else:
-      self.tier = glyphs.tier_for_width(self._client_width if self.mode == "popup" and self._client_width
-                                        else cols)
+    self.tier = self.tier_for(cols)
+
+  def tier_for(self, cols):
+    return self._tier or glyphs.tier_for_width(self._client_width if self.mode == "popup" and self._client_width
+                                               else cols)
 
   def _signature(self):
     return (_mtime(store.agents_dir()), _mtime(config.path()), _mtime(statusfeed.facts_path()),
@@ -479,6 +484,13 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
           dash.toggle(action[1])
         elif action[0] == "url":
           dash.note = links.follow(action[1], term.write)
+        elif action[0] == "faces":
+          if picker.loop(term, dash.tier_for) == "eof":
+            return 0
+          cols, rows = term.size()
+          dash.set_width(cols)
+          full = True
+          break  # what else was typed in one go was meant for the picker
         elif action[0] == "jump":
           if jump(dash.rec(action[1]) or {}, popup=mode == "popup") and mode == "popup":
             return 0

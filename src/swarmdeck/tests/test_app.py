@@ -302,7 +302,7 @@ class FrameTest(unittest.TestCase):
       frame = app.frame_of(ctx, "popup", w, 28)
       foot = rendered(ctx, "popup", w, 28)[-1]
       spans = {k: (x0, x1) for x0, x1, k in frame.toggles}
-      self.assertEqual(set(spans), {"est", "bell"}, tier)
+      self.assertEqual(set(spans), {"est", "bell", "faces"}, tier)
       x0, x1 = spans["est"]
       self.assertIn("est" if tier == "plain" else glyphs.glyph("estimator", tier), foot[x0:x1])
       x0, x1 = spans["bell"]

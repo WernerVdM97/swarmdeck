@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from swarmdeck import facelist, faces, render_tmux, store
-from swarmdeck.ui import cells, glyphs, layout, picker
+from swarmdeck.ui import app, cells, glyphs, layout, picker
 from swarmdeck.ui.picker import State
 
 from .test_app import Pty
@@ -515,7 +515,7 @@ sys.exit(cli.main(%r))
 
 
 class ProgramTest(ListCase):
-  """The real program on a pty."""
+  """The real program on a pty: `swd faces`, and the dashboard's way in."""
 
   def start(self, *args, **kw):
     paths = [self.repo("code", n) for n in ("orchard", "cellar")] + [self.folder("notes")]
@@ -578,12 +578,51 @@ class ProgramTest(ListCase):
     self.assertEqual(p.wait_exit(), 0)
     self.assertEqual(set(self.species().values()), {"robot", "invader"})
 
+  def test_from_the_dashboard_and_back(self):
+    self.agent("s0", self.repo("code", "orchard"), pane="%1", window="@1", label="Grade the late blocks",
+               face={"repo": "orchard"})
+    for size, args in (((62, 28), ("dash", "--popup", "--tier", "nerd")), ((120, 30), ("dash",))):
+      p = self.start(*args, size=size)
+      p.wait_for(lambda s: s.find("Grade the late"), what="the dashboard")
+      for way in ("key", "chip"):
+        if way == "key":
+          p.send("f")
+        else:
+          self.click(p, "faces")
+        p.wait_for(lambda s: s.find("cellar") and s.find("enter open"), what="the picker by " + way)
+        p.send("\x1b")
+        p.wait_for(lambda s: s.find("Grade the late") and s.find("faces") and not s.find("cellar"),
+                   what="the dashboard again")
+      p.send("q")
+      self.assertEqual(p.wait_exit(), 0)
+      p.assert_restored()
+
+  def test_a_closed_terminal_ends_both(self):
+    p = self.start("dash")
+    p.wait_for(lambda s: s.find("faces"), what="the dashboard")
+    p.send("f")
+    p.wait_for(lambda s: s.find("cellar"), what="the picker")
+    p.close()
+    self.assertIsNotNone(p.proc.poll())
+
   def test_usage(self):
     for argv in (["--tier"], ["--tier", "emoji"], ["x"]):
       with mock.patch.object(sys, "stderr"):
         self.assertEqual(picker.main(argv), 2)
     with mock.patch.object(sys, "stderr"), mock.patch.object(os, "isatty", return_value=False):
       self.assertEqual(picker.main([]), 2)
+
+
+class FooterTest(unittest.TestCase):
+  def test_the_chip_answers_a_click_in_every_layout(self):
+    for tier in glyphs.TIERS:
+      for mode, w in (("popup", 56), ("popup", 62), ("cli", 120)):
+        ctx = layout.Ctx([], tier=tier)
+        frame = app.frame_of(ctx, mode, w, 20)
+        x0, x1, _ = next(t for t in frame.toggles if t[2] == "faces")
+        self.assertIn("faces", "".join(r[0] for r in layout.footer(ctx, w, mode).r)[x0:x1])
+        self.assertEqual(app.click_event(frame, x1 - 1, 19), ("key", "f"))
+    self.assertEqual(app.reduce(app.State(None, False), [], ("key", "f"), "popup")[1], ("faces",))
 
 
 if __name__ == "__main__":

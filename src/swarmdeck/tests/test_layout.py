@@ -718,6 +718,8 @@ class EmptyAndPopupTest(LayoutCase):
 
   def test_footer_groups_drop_from_the_end(self):
     f = layout.footer(sample_ctx("plain"), 62)
+    self.assertEqual(text(f).strip(), "\u03a3 3.12 $/d  \u2502  est 0.22 $/m   bell  \u2502  faces")
+    f = layout.footer(sample_ctx("plain"), 40)
     self.assertEqual(text(f).strip(), "\u03a3 3.12 $/d  \u2502  est 0.22 $/m   bell")
     narrow = layout.footer(sample_ctx("plain"), 14)
     self.assertEqual(text(narrow), " \u03a3 3.12 $/d ")
@@ -760,10 +762,10 @@ class EmptyAndPopupTest(LayoutCase):
   def test_footer_without_facts_keeps_every_pill_in_place(self):
     f, spans = layout.footer_spans(ctx_of([]), 62)
     self.assertEqual(text(f), " \u03a3 - $/d  \u2502  " + glyphs.glyph("estimator", "nerd") + " - $/m   "
-                     + glyphs.glyph("bell", "nerd") + " bell ")
-    self.assertEqual([k for _, _, k in spans], ["est", "bell"])
+                     + glyphs.glyph("bell", "nerd") + " bell  \u2502  " + glyphs.glyph("faces", "nerd") + " faces ")
+    self.assertEqual([k for _, _, k in spans], ["est", "bell", "faces"])
     full, spans2 = layout.footer_spans(sample_ctx("nerd"), 62)
-    self.assertEqual([k for _, _, k in spans2], ["est", "bell"])
+    self.assertEqual([k for _, _, k in spans2], ["est", "bell", "faces"])
 
 
 def detail_ctx(tier="nerd", records=None, facts=None, **kw):
