@@ -33,6 +33,7 @@ after the block that counts MCP servers (the payload has no MCP count; leave `--
 ## Notes
 
 - A background subagent finishing injects a `<task-notification>` prompt, or an `<agent-message>` one when it hands its report back. swd treats both as the same run: the clock, plan and subagents stay, and a run that had finished resumes. Subagent `SessionStart`, `PreCompact` and `PostCompact` events are ignored, so they cannot reset the parent.
+- The cache facts behind `asleep` and the snowflake come from the statusline feed alone (`prompt_cache` in its payload). Without the feed no agent is ever shown as cold.
 - A parent shows as `delegating` while background subagents outlive its turn. `Stop` lists the ones still running (`background_tasks`); one that is not listed, or that was in the foreground at an `Interrupt`, no longer counts unless it does something afterwards, so a killed one does not hold the parent. `SubagentStart` fires again when Claude resumes a finished subagent, and it counts again.
 - Claude can compact an idle session (`idleCompaction`) or start a turn with a compaction. The first stays idle; in the second the prompt counts even when its async hook is stored after `PreCompact`.
 - `claude -p` (headless) inherits `$TMUX_PANE` from the pane that started it. swd detects it and records the run as headless, with no pane.

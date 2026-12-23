@@ -4,7 +4,7 @@
   56|                                                        |
   56| Ω ✓ PLC poll timeout                                   |
   56|     observer fix/poll-timeout                 4/4    2m|
-  56| π z Pallet label reprint                               |
+  56| π = Pallet label reprint                               |
   56|     acmepc develop                       ↝    30%    7m|
   56| δ > Agent-tasks spec UX/UI                             |
   56|     devtools main                             60%   12m|

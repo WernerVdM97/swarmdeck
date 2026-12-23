@@ -33,11 +33,10 @@ import sys
 import time
 
 from . import ledger, prinfo, state, store
+from .shown import facts_path, load_facts as _load
 
-FACTS_FILE = "facts.json"
 MAX_CACHE = 32
 MAX_CHUNK = 4 * 1024 * 1024
-MAX_FACTS = 256 * 1024
 MAX_STDIN = 1024 * 1024
 MAX_ID = 100
 TMP_AGE = 60
@@ -199,19 +198,6 @@ def _apply(fields):
 
 # ---------- facts.json ----------
 
-def facts_path():
-  return os.path.join(store.state_root(), FACTS_FILE)
-
-
-def _load():
-  try:
-    with open(facts_path(), "rb") as f:
-      d = json.loads(f.read(MAX_FACTS))
-  except (OSError, ValueError, RecursionError):
-    return {}
-  return d if isinstance(d, dict) else {}
-
-
 def _sweep(root):
   """Drop temp files a crashed writer left behind."""
   try:
@@ -260,8 +246,9 @@ def _clean(d):
   return {k: v for k, v in ((k, _section(d, k)) for k in SECTIONS) if v}
 
 
-def _next_facts(old, sid, p, has_agent, now):
-  """The facts after this payload (a copy; old is untouched)."""
+def _next_facts(old, sid, p, has_agent, now, live=()):
+  """The facts after this payload (a copy; old is untouched). live: the ids whose cache entry
+  goes last when there are too many, because an agent that sleeps has the oldest one."""
   new = {k: _section(old, k) for k in SECTIONS}
   rl = _dict(p.get("rate_limits"))
   for key, win in (("h5", "five_hour"), ("wk", "seven_day")):
@@ -290,7 +277,7 @@ def _next_facts(old, sid, p, has_agent, now):
     else:
       new["cache"].pop(sid, None)
   if len(new["cache"]) > MAX_CACHE:
-    keep = sorted(new["cache"].items(), key=lambda kv: (_num(kv[1].get("expires")) or 0, kv[0]),
+    keep = sorted(new["cache"].items(), key=lambda kv: (kv[0] in live, _num(kv[1].get("expires")) or 0, kv[0]),
                   reverse=True)
     new["cache"] = dict(keep[:MAX_CACHE])
   return new
@@ -317,7 +304,10 @@ def _update_facts(sid, p, has_agent, now):
     if not _lock(fd):
       return
     old = _load()
-    new = _clean(_next_facts(old, sid, p, has_agent, now))
+    live = ()
+    if len(_section(old, "cache")) >= MAX_CACHE:
+      live = {r["id"] for r in store.load_all() if r["state"] != state.GONE}
+    new = _clean(_next_facts(old, sid, p, has_agent, now, live))
     if new != _clean(old):
       _save(new)
   finally:

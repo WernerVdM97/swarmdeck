@@ -5,7 +5,7 @@
   58|│                                                        │|
   58|│ 󰢚 󰄬 PLC poll timeout                                   │|
   58|│     observer  fix/poll-timeout           󰝖 4/4    󰔛 2m│|
-  58|│ 󰚩 󰒲 Pallet label reprint                               │|
+  58|│ 󰚩 󰏤 Pallet label reprint                               │|
   58|│     acmepc  develop                  󰾋   󰝖 30%    󰔛 7m│|
   58|│ 󰯉 󰐊 Agent-tasks spec UX/UI                             │|
   58|│     devtools  main                       󰝖 60%   󰔛 12m│|

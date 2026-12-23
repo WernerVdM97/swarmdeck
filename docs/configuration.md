@@ -72,6 +72,6 @@ A palette file holds `name=#rrggbb` lines. `#` starts a comment line, unknown na
 | `info` | delegating, links | `sapphire` |
 | `muted` | quiet | `overlay1` |
 
-Agent states draw in `warn`, `error`, `ok`, `muted`, `info` (delegating), `blue` (running), `purple` (spawned) and `fg_faint` (idle). Gauges, effort levels and session faces use hues.
+Agent states draw in `warn`, `error`, `ok`, `muted`, `info` (delegating), `blue` (running), `purple` (spawned), `fg_faint` (idle) and `indigo` (asleep). Gauges, effort levels and session faces use hues.
 
 `swd doctor` says whether the palette file is readable.

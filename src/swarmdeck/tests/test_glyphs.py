@@ -32,15 +32,15 @@ class StateGlyphTest(unittest.TestCase):
     self.assertEqual(glyphs.state_glyph("waiting", "nerd"), "\U000F0E47")
 
   def test_nerd_states_follow_the_picker(self):
-    want = {"running": 0xF040A, "waiting": 0xF0E47, "done": 0xF012C, "quiet": 0xF04B2,
-            "error": 0xF0159, "idle": 0xF0766, "spawned": 0xF0419, "delegating": 0xF078C}
+    want = {"running": 0xF040A, "waiting": 0xF0E47, "done": 0xF012C, "quiet": 0xF03E4,
+            "error": 0xF0159, "idle": 0xF0766, "spawned": 0xF0419, "delegating": 0xF078C, "asleep": 0xF04B2}
     for st, cp in want.items():
       self.assertEqual(glyphs.state_glyph(st, "nerd"), chr(cp), st)
 
   def test_plain_states(self):
-    # ux.md round 3: state glyphs > ! (check) (cross) z - +
+    # ux.md round 3: state glyphs > ! (check) (cross) - +
     want = {"running": ">", "waiting": "!", "done": "\u2713", "error": "\u2717",
-            "quiet": "z", "idle": "-", "spawned": "+", "delegating": "\u00bb"}
+            "quiet": "=", "idle": "-", "spawned": "+", "delegating": "\u00bb", "asleep": "z"}
     for st, ch in want.items():
       self.assertEqual(glyphs.state_glyph(st, "plain"), ch, st)
 

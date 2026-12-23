@@ -25,7 +25,7 @@ SESSION_COLOURS = ("purple", "teal", "pink", "sky", "coral", "indigo")
 
 _FRACTION = re.compile(r"^\s*([0-9]{1,9})\s*/\s*([0-9]{1,9})\s*$")
 _URGENT = ("waiting", "error")
-REST = ("done", "idle", "error")  # the run is over: no estimate, no current roadmap step
+REST = ("done", "idle", state.ASLEEP, "error")  # the run is over: no estimate, no current roadmap step
 # One % on screen: tmux runs the tab through strftime twice (the option, then the
 # conditional's branch) and each pass halves it
 _PCT = "%" * 4

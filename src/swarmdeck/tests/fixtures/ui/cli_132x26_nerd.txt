@@ -1,14 +1,14 @@
- 132| 󰯉 SWD   󰹇  1   󰅙  1   󰄬  1   󰒲  1   󰞌  0   󰐊  2   󰝦  0   󰆍 2                              42%  2.1h    18%  4d   ▄▆▂▄█▅▆   14:32 |
+ 132| 󰯉 SWD   󰹇  1   󰅙  1   󰄬  1   󰏤  1   󰞌  0   󰐊  2   󰝦  0   󰒲  0   󰆍 2                       42%  2.1h    18%  4d   ▄▆▂▄█▅▆   14:32 |
  132|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
  132| 󰹇 Gizmos to Prawn: dispatch note  acmepc gizmos-port   question: A4 or letter for the dispatch note?                   17m  ↵ jump |
  132|                                                                                                                                    |
  132| 󰚩 󰹇 Gizmos to Prawn: dispa…                      │                                                                                 |
- 132|     acmepc 󰙅 gizmos-port     󰜗 8m   󰝖 5/8   󰔛 17m│  󰝖 45% 3/7  󰁔 fix the ordering test                                             |
+ 132|     acmepc 󰙅 gizmos-port     󱐋 8m   󰝖 5/8   󰔛 17m│  󰝖 45% 3/7  󰁔 fix the ordering test                                             |
  132| 󰊠 󰅙 Weekly summary                               │  ┃ 󰄬 state store                                                                |
- 132|     notes  main                             󰔛 1m│  ┃ 󰄬 emit CLI                                                                   |
+ 132|     notes  main                󰜗            󰔛 1m│  ┃ 󰄬 emit CLI                                                                   |
  132| 󰢚 󰄬 PLC poll timeout                             │  ┃ 󰄬 event ordering                                                             |
  132|     observer  fix/poll-timeout     󰝖 4/4    󰔛 2m│  ┃ 󰪡 ledger                                                                     |
- 132| 󰚩 󰒲 Pallet label reprint                         │  ┃   󱁤 bash 1m                                                                  |
+ 132| 󰚩 󰏤 Pallet label reprint                         │  ┃   󱁤 bash 1m                                                                  |
  132|     acmepc  develop            󰾋   󰝖 30%    󰔛 7m│  │ 󰝦 tmux options                                                               |
  132| 󰯉 󰐊 Agent-tasks spec UX/UI                       │  │ 󰝦 tests                                                                      |
  132|     devtools  main                 󰝖 60%   󰔛 12m│  │ 󰝦 docs                                                                       |

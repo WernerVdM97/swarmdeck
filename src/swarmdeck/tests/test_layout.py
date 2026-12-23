@@ -344,16 +344,17 @@ class RowTest(LayoutCase):
     self.assertEqual(cell_style(l2, glyphs.glyph("drift", "nerd"))[0], "orange")
     self.assertIn("b", cell_style(l2, glyphs.glyph("loop", "nerd"))[2])
 
-  def test_cold_cache_warning_nerd_only_and_within_ten_minutes(self):
+  def test_cache_countdown_nerd_only_and_within_ten_minutes(self):
     for left, shown in ((480, True), (600, True), (601, False), (0, False)):
       facts = {"cache": {"1": {"expires": NOW + left if left else 0}}}
       l2 = text(self.lines([rec("1", "running")], facts=facts)[1])
-      self.assertEqual(glyphs.glyph("cold", "nerd") in l2, shown, left)
+      self.assertEqual(glyphs.glyph("cache", "nerd") in l2, shown, left)
+      self.assertNotIn(glyphs.glyph("cold", "nerd"), l2)  # the snowflake is for a cache that is cold
     facts = {"cache": {"1": {"expires": NOW + 480}}}
     plain = text(self.lines([rec("1", "running")], tier="plain", facts=facts)[1])
     self.assertNotIn("8m", plain)
 
-  def test_cold_cache_is_cyan_bold(self):
+  def test_the_countdown_is_cyan_bold(self):
     facts = {"cache": {"1": {"expires": NOW + 480}}}
     l2 = self.lines([rec("1", "running")], facts=facts)[1]
     fg, _, fl = cell_style(l2, "8m")
@@ -386,7 +387,8 @@ class RowTest(LayoutCase):
     self.assertNotIn("0%", l)
 
   def test_timer_formats(self):
-    for age, want in ((5, "5s"), (59, "59s"), (60, "1m"), (3599, "59m"), (3600, "1h"), (5400, "1.5h")):
+    for age, want in ((5, "5s"), (59, "59s"), (60, "1m"), (3599, "59m"), (3600, "1h"), (5400, "1.5h"),
+                      (35999, "10h"), (45000, "12h"), (359999, "99h"), (400000, "4d")):
       self.assertEqual(layout.fmt_age(age), want)
     self.assertEqual(layout.fmt_age(-3), "0s")
 

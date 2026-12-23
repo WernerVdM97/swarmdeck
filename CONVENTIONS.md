@@ -21,7 +21,7 @@ One event per call. State follows from the event; the adapter never sets state d
 | `seen` | the user looked at a finished run | `idle` (only from `done` or `error`; needs a record) |
 | `end` | the session is over | the record is reaped |
 
-States, most urgent first: `waiting`, `error`, `done`, `quiet`, `delegating`, `running`, `spawned`, `idle`. `quiet` is not an event: `swd tick` derives it when a running agent has been silent for five minutes with no tool in flight, and settles a `spawned` session nobody prompted for ten minutes to `idle`, as it does a subagent silent for 30 minutes (it died without a `done`). `delegating` is not one either, and no record holds it: it is how a `done` or `idle` parent shows while a subagent still works, so end every subagent with `done` or `end`. An event that does not apply (a `done` for an agent that is idle, a late `tool_end` after an interrupt) is accepted and ignored, never an error.
+States, most urgent first: `waiting`, `error`, `done`, `quiet`, `delegating`, `running`, `spawned`, `idle`, `asleep`. `quiet` is not an event: `swd tick` derives it when a running agent has been silent for five minutes with no tool in flight, and settles a `spawned` session nobody prompted for ten minutes to `idle`, as it does a subagent silent for 30 minutes (it died without a `done`). `delegating` is not one either, and no record holds it: it is how a `done` or `idle` parent shows while a subagent still works, so end every subagent with `done` or `end`. `asleep` is derived in the same way: an `idle` agent whose prompt cache is known to be cold. An event that does not apply (a `done` for an agent that is idle, a late `tool_end` after an interrupt) is accepted and ignored, never an error.
 
 ## Calling it
 

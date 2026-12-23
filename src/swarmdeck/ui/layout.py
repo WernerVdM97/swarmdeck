@@ -64,11 +64,12 @@ FACT_ROWS = 2
 NEXT_MIN = 8         # room the next action needs beside the progress pill
 EFFORT = {"low": "teal", "medium": "green", "high": "yellow", "xhigh": "pink", "max": "rose"}
 REST = render_tmux.REST
+COLD_SHOWN = REST + ("waiting",)  # a working agent warms its cache again
 JUMP_X = 6           # a tap this far into a list row (face, state glyph) jumps to the pane
 AHEAD = 2            # roadmap steps shown after the current one when rows are short
 MAX_FOLLOWUPS = 3
 # the wide header's count pills; a new session ("spawned") counts as idle
-COUNT_STATES = ("waiting", "error", "done", "quiet", state.DELEGATING, "running", "idle")
+COUNT_STATES = ("waiting", "error", "done", "quiet", state.DELEGATING, "running", "idle", state.ASLEEP)
 DASH = "-"           # the stand-in for an unknown value
 
 # starts: where to scroll to for each agent (a heading above it included); spans: its own rows,
@@ -183,7 +184,9 @@ def fmt_age(s):
     return "%ds" % s
   if s < 3600:
     return "%dm" % (s // 60)
-  return ("%.1f" % (s / 3600.0)).replace(".0", "") + "h"
+  if s < 36000:
+    return ("%.1f" % (s / 3600.0)).replace(".0", "") + "h"
+  return "%dh" % (s // 3600) if s < 360000 else "%dd" % (s // 86400)
 
 
 def _mix(a, b, t):
@@ -230,6 +233,7 @@ class Agent(object):
     self.drift = bool(rec.get("drift"))
     cache = _dict(_dict(facts.get("cache")).get(self.id))
     self.expires = _num(cache.get("expires"))
+    self.cold = bool(rec.get("cold"))
     self.hit = _pct(cache.get("hit"))
     self.model, self.effort = _str(rec.get("model")), _str(rec.get("effort"))
     self.context, self.mcp = _pct(rec.get("context")), _nat(rec.get("mcp"))
@@ -249,7 +253,7 @@ class Agent(object):
     return sum(1 for _, s in self.todos if s == "completed"), len(self.todos)
 
   def _since(self):
-    if self.st == state.DELEGATING:  # no record has that state: since the turn ended
+    if self.st in (state.DELEGATING, state.ASLEEP):  # no record has these: since the turn ended
       pick = [self.rec]
     else:
       pick = [r for r in [self.rec] + self.subs if r["state"] == self.st]
@@ -285,6 +289,7 @@ class Ctx(object):
     self.t_ms = t_ms
     self.open = bool(open)
     live = [r for r in (records or []) if state.valid_record(r) and r["state"] != state.GONE]
+    live = state.mark_cold(live, self.facts.get("cache"), self.now)
     self.records = live
     self._rollups = rollups
     kids = state.children(live)
@@ -471,7 +476,7 @@ def strip(ctx, w):
 
 def _portrait(ctx, a):
   fg = render_tmux.session_colour(a.id)
-  if a.st in ("quiet", "idle"):
+  if a.st in ("quiet", "idle", state.ASLEEP):
     fg = _mix(fg, GROUND, 0.45)
   return L().add(faces.of(a.rec, ctx.tier), fg, None, "b")
 
@@ -501,10 +506,11 @@ def _flags(ctx, a):
     l.add(glyphs.tag("loop", a.loop, ctx.tier), "rose", None, "b")
   if a.drift:
     l.add((" " if l.w else "") + glyphs.glyph("drift", ctx.tier), "orange", None, "b")
-  if ctx.nf and a.expires:
-    left = a.expires - ctx.now
-    if 0 < left <= COLD_WARN:
-      l.add(gap() + glyphs.tag("cold", fmt_age(int(left)), ctx.tier), "cyan", None, "b")
+  left = a.expires - ctx.now if a.expires else 0
+  if a.cold and a.st in COLD_SHOWN:
+    l.add(gap() + (glyphs.glyph("cold", ctx.tier) or "cold"), "cyan")
+  elif ctx.nf and 0 < left <= COLD_WARN:
+    l.add(gap() + glyphs.tag("cache", fmt_age(int(left)), ctx.tier), "cyan", None, "b")
   return l
 
 
@@ -666,6 +672,8 @@ def _doing(ctx, a):
   if st == state.DELEGATING:
     n = "%d subagent%s working" % (a.working, "" if a.working == 1 else "s")
     return L().add(_sglyph(ctx, st) + " ", _scol(st)).add(n, "fg_dim")
+  if st == state.ASLEEP:
+    return L().add(_sglyph(ctx, st) + " ", _scol(st)).add("cache cold", "fg_mute")
   return L()
 
 

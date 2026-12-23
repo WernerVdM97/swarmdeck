@@ -5,8 +5,10 @@ import re
 # A parent that ended its turn while subagents still work. Only effective_state gives it; no
 # record ever holds it
 DELEGATING = "delegating"
+# An idle agent whose prompt cache has run out (see mark_cold), given by effective_state alone too
+ASLEEP = "asleep"
 # Most urgent first (spec R1)
-URGENCY = ("waiting", "error", "done", "quiet", DELEGATING, "running", "spawned", "idle")
+URGENCY = ("waiting", "error", "done", "quiet", DELEGATING, "running", "spawned", "idle", ASLEEP)
 # "gone" is a tombstone left by `end`: terminal, never rolled up
 GONE = "gone"
 STATES = frozenset(URGENCY) | {GONE}
@@ -61,7 +63,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
-                       "drift", "drift_text", "resume_run", "home", "face"])
+                       "drift", "drift_text", "resume_run", "home", "face", "cold"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
@@ -374,13 +376,31 @@ def working(rec, subs):
   return [s for s in subs if s["state"] in _ACTIVE and not _left_behind(rec, s)]
 
 
+def mark_cold(records, cache, now):
+  """The records, those of top-level agents with a cold prompt cache as copies with `cold` set.
+  cache: {id: {"expires": epoch seconds, 0 when it was not warm}}. An agent it does not know is
+  not cold: age alone says nothing."""
+  cache = cache if isinstance(cache, dict) else {}
+  out = []
+  for r in records:
+    fact = cache.get(r["id"])
+    expires = fact.get("expires") if isinstance(fact, dict) else None
+    if finite_number(expires) and expires <= now and not r.get("parent"):
+      r = dict(r, cold=True)
+    elif r.get("cold"):
+      r = {k: v for k, v in r.items() if k != "cold"}
+    out.append(r)
+  return out
+
+
 def effective_state(rec, subs):
   """Own state, or `delegating` for a parent at rest whose subagents (nested ones included)
-  still work. A subagent that needs the user lifts a parent that is active or delegating."""
+  still work, or `asleep` for an idle one that mark_cold marked. A subagent that needs the user
+  lifts a parent that is active or delegating."""
   own = rec["state"]
   if own in AT_REST:
     if not working(rec, subs):
-      return own
+      return ASLEEP if own == "idle" and rec.get("cold") else own
     own, subs = DELEGATING, [s for s in subs if not _left_behind(rec, s)]
   elif own not in _ACTIVE:
     return own

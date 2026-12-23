@@ -44,7 +44,8 @@ def publish(records):
   only then, so emitting outside tmux does not pay for it. The roll-up file is written either
   way (tools that are not tmux read it), and a failure there never reaches the caller."""
   try:
-    from . import rollup
+    from . import rollup, shown
+    records = shown.shown(records)
     rollup.write(records)
   except Exception:
     pass

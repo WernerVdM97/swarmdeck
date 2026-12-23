@@ -61,7 +61,8 @@ class TileTest(unittest.TestCase):
 
   def test_state_colours_are_the_ones_swd_draws_with(self):
     want = {"waiting": "warn", "error": "error", "done": "ok", "quiet": "muted",
-            "delegating": "info", "running": "blue", "spawned": "purple", "idle": "fg_faint"}
+            "delegating": "info", "running": "blue", "spawned": "purple", "idle": "fg_faint",
+            "asleep": "indigo"}
     for st, name in glyphs.STATE_COLOUR.items():
       self.assertEqual(self.tile["color.%s" % st], name, st)
     self.assertEqual({st: self.tile["color.%s" % st] for st in state.URGENCY}, want)

@@ -46,10 +46,10 @@ class UrgencyTest(unittest.TestCase):
   def test_order_is_spec_order(self):
     self.assertEqual(
       list(state.URGENCY),
-      ["waiting", "error", "done", "quiet", "delegating", "running", "spawned", "idle"])
+      ["waiting", "error", "done", "quiet", "delegating", "running", "spawned", "idle", "asleep"])
 
-  def test_states_are_the_seven_of_r1_plus_delegating_and_gone(self):
-    self.assertEqual(set(state.STATES), set(ALL) | {"delegating", "gone"})
+  def test_states_are_the_seven_of_r1_plus_the_derived_ones_and_gone(self):
+    self.assertEqual(set(state.STATES), set(ALL) | {"delegating", "asleep", "gone"})
     self.assertNotIn("gone", state.URGENCY)
 
   def test_most_urgent_every_adjacent_pair(self):
@@ -673,7 +673,7 @@ class RollupTest(unittest.TestCase):
             agent("3", "waiting", "@2"), agent("4", "done", "@3")]
     g = state.global_rollup(recs)
     self.assertEqual(g["counts"], {"waiting": 1, "error": 0, "done": 1, "quiet": 0,
-                                   "delegating": 0, "running": 2, "spawned": 0, "idle": 0})
+                                   "delegating": 0, "running": 2, "spawned": 0, "idle": 0, "asleep": 0})
     self.assertEqual(g["total"], 4)
     self.assertEqual(g["state"], "waiting")
 

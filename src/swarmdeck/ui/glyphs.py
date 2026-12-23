@@ -53,17 +53,18 @@ GLYPHS = {
   "sum": ("\u03a3", "\u03a3"),
 }
 
-# state -> glyph per tier (ux.md S1; plain: > ! check cross z - +). "delegating", an hourglass
-# or a doubled "running", is a parent that rests while its subagents work
+# state -> glyph per tier (ux.md S1; plain: > ! check cross = - + z). "delegating", an hourglass
+# or a doubled "running", is a parent that rests while its subagents work. "quiet" is a run that
+# has stalled, so a pause to the running play; the zzz is an idle agent with a cold cache
 STATE_GLYPH = {
   NERD: {
     "running": "\U000F040A", "waiting": "\U000F0E47", "done": "\U000F012C",
-    "quiet": "\U000F04B2", "error": "\U000F0159", "idle": "\U000F0766",
-    "spawned": "\U000F0419", "delegating": "\U000F078C",
+    "quiet": "\U000F03E4", "error": "\U000F0159", "idle": "\U000F0766",
+    "spawned": "\U000F0419", "delegating": "\U000F078C", "asleep": "\U000F04B2",
   },
   PLAIN: {
-    "running": ">", "waiting": "!", "done": "\u2713", "quiet": "z",
-    "error": "\u2717", "idle": "-", "spawned": "+", "delegating": "\u00bb",
+    "running": ">", "waiting": "!", "done": "\u2713", "quiet": "=",
+    "error": "\u2717", "idle": "-", "spawned": "+", "delegating": "\u00bb", "asleep": "z",
   },
 }
 
@@ -72,6 +73,7 @@ STATE_GLYPH = {
 STATE_COLOUR = {
   "waiting": "warn", "error": "error", "done": "ok", "quiet": "muted",
   "running": "blue", "spawned": "purple", "idle": "fg_faint", "delegating": "info",
+  "asleep": "indigo",
 }
 
 SPINNER = {

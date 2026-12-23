@@ -8,7 +8,7 @@ import re
 import sys
 import time
 
-from . import __version__, bg_claude, emit, hook_claude, state, store
+from . import __version__, bg_claude, emit, hook_claude, shown, state, store
 
 USAGE = ("usage: swd {dash [--popup] | emit [-] [--id ID --event EV ...] | ls [--json]"
          " | clear (ID | --all) | tick | seen --pane PANE | alert --test [waiting|done|error]"
@@ -174,6 +174,7 @@ def cmd_ls(args):
       raise Usage("ls takes only --json")
   records = emit.live(store.load_all())
   agents, headless = _tree(records)
+  records = shown.shown(records)
   if as_json:
     json.dump({"agents": agents, "headless": headless,
                "rollup": state.global_rollup(records)}, sys.stdout)
