@@ -119,6 +119,13 @@ class RanTest(ListCase):
     self.agent("working", pear, "running", ts=time.time() - 90)
     self.assertEqual(facelist.ran()[0].agent, "working")
 
+  def test_a_look_at_a_pane_does_not_make_its_agent_the_last(self):
+    pear, now = self.repo("code", "pear"), time.time()
+    self.agent("finished", pear, "idle", ts=now, heard_at=now - 500)
+    self.agent("later", pear, "idle", ts=now - 100, heard_at=now - 100)
+    e, = facelist.ran()
+    self.assertEqual((e.agent, e.last), ("later", now - 100))
+
   def test_a_harness_that_fails_hides_nothing(self):
     class Broken(harness.Harness):
       def folders(self):

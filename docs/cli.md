@@ -6,6 +6,7 @@
 | --- | --- |
 | `swd` | in a terminal, opens the dashboard (full layout: list and detail) |
 | `swd dash [--popup] [--tier nerd\|plain] [--client-width N]` | the dashboard; `--popup` is the compact layout tmux's popup runs |
+| `swd faces [--tier nerd\|plain]` | the face picker: which glyph each repo shows, see [Faces](#faces) |
 | `swd ls [--json]` | agents and their states, as the tabs show them; in `--json` each record has its own stored state and `rollup` counts what the tabs show |
 | `swd clear ID\|--all` | drop an agent record |
 | `swd emit [-] [--id ID --event EV …]` | one event in, by flags or JSON on stdin (what adapters call, see [../CONVENTIONS.md](../CONVENTIONS.md)) |
@@ -27,9 +28,9 @@
 
 ## Dashboard keys
 
-Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `s`, `x` and `r` stop, remove and reset (below), `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
+Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `f` opens the [face picker](#faces), `s`, `x` and `r` stop, remove and reset (below), `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
 
-Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). A headless run has no pane, so its face opens it too. In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, and the wheel scrolls.
+Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). A headless run has no pane, so its face opens it too. In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, the faces chip opens the face picker, and the wheel scrolls.
 
 Links: an underlined Jira key or PR number opens in your browser when you click it, and the dashboard stays open. Over SSH the browser would open on the wrong machine, so the link is copied to your clipboard instead and the footer says so; the same happens when there is no command to open it with. With a desktop and a phone on the same session, the one that clicks counts; when swd cannot tell which that is, it copies. Jira keys need [`jira_url`](configuration.md). Terminals that know hyperlinks can also open them their own way (usually cmd or ctrl and a click), see [tmux.md](tmux.md#links) for inside tmux.
 
@@ -42,6 +43,32 @@ Links: an underlined Jira key or PR number opens in your browser when you click 
 The question is a box with a `(y)es` and a `(n)o` tile: `y` or a tap on yes goes ahead, anything else means no, and so do Esc and a change of the terminal's size. What came of it shows in the footer until the next key.
 
 Background sessions that have exited are a group of their own at the end of the list, as their harness lists them (`claude agents`). swd asks when the dashboard opens, when a background session goes and every 5 minutes. They count nowhere and `swd ls` leaves them out. Enter opens one again.
+
+## Faces
+
+`swd faces`, `f` in the dashboard or a click on its faces chip shows a card for every repo and folder your agents have run in, the newest first, with the glyph it has in the tabs. A glyph has the colour of the agent that is there now, else of the last one. Repos beside them where no agent has run come last, dimmed and with a question mark; you can give those a glyph in advance. Two cards with the same glyph name each other.
+
+Open a card with Enter or a click to see all the glyph sets, with the dashboard row and the tmux tab as they would look. Nothing is saved until Enter or a click on save; Esc changes nothing. A glyph that is in use elsewhere can be had, after a warning that names the other repo. On a narrow or plain terminal the picker shows the Greek letters instead.
+
+| Key | On the cards | On an opened card |
+| --- | --- | --- |
+| arrows, `h` `j` `k` `l`, wheel | move | pick a glyph, up and down go to another set |
+| Home, End, PgUp, PgDn | first, last, a page | first and last of the set |
+| Enter | open | save |
+| Tab | the set for new repos | from the glyph to the Greek letter and back |
+| `D` | deal the chosen set to every repo and folder again (asks) | |
+| `0` | | a free one |
+| `x` | hide a folder outside git, or bring it back | the same |
+| `o`, `O` | put the folder, or the one around it, in the other group (asks) | the same |
+| `.` | show or fold the hidden folders | |
+| `1` to `9` | | on the group: take a folder out |
+| Esc, `q` | leave | back, nothing saved |
+
+Everything on the screen can be clicked: cards, glyphs, sets, the keys at the bottom, the tiles and the scrollbar.
+
+- No two repos get the same glyph while there is a free one, in the chosen set first and then in the others. Repos that shared one before this version keep it until you deal again. Dealing leaves those alone that already have a glyph of the set for themselves.
+- The other group is for folders outside git that need no glyph of their own: they share one, and so does everything below them. Taken out, a folder has its own again. Repos are never grouped or hidden.
+- On the plain tier `D` deals the Greek letters. There are ten, so with more repos some repeat.
 
 ## Doctor
 

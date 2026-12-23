@@ -403,9 +403,12 @@ class FolderKeysTest(PickerCase):
     self.assertIn("b", self.names(p))
 
   def test_a_folder_at_the_top_has_no_parent_to_offer(self):
-    card = picker.Card(("dir", "/srv"), None, None, False, False)
-    self.assertIsNone(picker._folder_key(card, "O"))
-    self.assertEqual(picker._folder_key(card, "o"), ("group", "/srv"))
+    for path in ("/srv", self.home):
+      card = picker.Card(("dir", path), None, None, False, False)
+      self.assertIsNone(picker._folder_key(card, "O"))
+      self.assertEqual(picker._folder_key(card, "o"), ("group", path))
+    card = picker.Card(("dir", self.path("notes")), None, None, False, False)
+    self.assertEqual(picker._folder_key(card, "O"), ("group", self.home))
 
 
 class DrawTest(PickerCase):

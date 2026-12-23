@@ -96,6 +96,7 @@ TPM, the plugin on its own, and reading the script first: [docs/install.md](docs
 | `swd` | the dashboard |
 | <kbd>prefix</kbd> <kbd>a</kbd> | the same, as a tmux popup |
 | `swd ls` | agents as a list, or `--json` |
+| `swd faces` | pick the glyph of each repo |
 | `swd stats` | tokens and spend |
 
 In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kbd>Space</kbd> drill in (popup), <kbd>b</kbd> alerts, <kbd>e</kbd> estimator, <kbd>s</kbd> stop and <kbd>x</kbd> remove a background session, <kbd>r</kbd> reset stale rows, <kbd>q</kbd> quit.

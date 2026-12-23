@@ -11,9 +11,10 @@ from collections import namedtuple
 from swarmdeck import faces, gitinfo, harness, home, state, store
 
 # ref: what faces.py calls it; path: the folder that holds the repo, or the folder itself; folders:
-# how many of those agents ran in are still there; last: when (epoch seconds) or None; agent: the id of the
-# agent that is there now, else the last one, or None; rec: the record of the one there now; pin: the
-# face it has on its record (outside git only); ran: whether an agent ever did
+# how many of those agents ran in are still there; last: when one was heard from (epoch seconds) or
+# None; agent: the id of the agent that is there now, else the last one, or None; rec: the record of
+# the one there now; pin: the face it has on its record (outside git only); ran: whether an agent
+# ever did
 Entry = namedtuple("Entry", "ref name path folders last agent rec pin ran")
 
 ACTIVE = ("waiting", "running", "quiet")
@@ -31,7 +32,7 @@ def _nowhere():
 
 def _seen(records):
   """[(path, last, agent, rec)]: every folder an agent has run in, real and not temporary."""
-  out = [(r["home"], r["ts"], r["id"], r) for r in records
+  out = [(r["home"], state.heard(r)[1], r["id"], r) for r in records
          if isinstance(r.get("home"), str) and not r.get("parent") and r["state"] != state.GONE]
   out += [(f.path, f.last, f.agent, None) for f in harness.folders()]
   nowhere = _nowhere()
@@ -40,9 +41,10 @@ def _seen(records):
 
 
 def _rank(seen):
-  """Which agent stands for a place: one that is there now and at work, one that is there, the last."""
+  """Which agent stands for a place: one that is there now and at work, one that is there, the last.
+  By when it was heard from itself; `ts` also moves when the user looks at its pane."""
   _, last, agent, rec = seen
-  return bool(rec) + bool(rec and rec["state"] in ACTIVE), last or 0, agent or ""
+  return (bool(rec) + bool(rec and rec["state"] in ACTIVE), state.heard(rec) if rec else (0, last or 0), agent or "")
 
 
 def name_of(path):
@@ -63,9 +65,10 @@ def ran(records=None):
   out = []
   for ref, found in groups.items():
     top = max(found, key=_rank)
-    out.append(Entry(ref, ref[1] if ref[0] == "repo" else name_of(ref[1]), where[ref], len({s[0] for s in found if os.path.isdir(s[0])}),
-                     max((s[1] for s in found if s[1]), default=None), top[2], top[3],
-                     home.folder_pin(ref[1], records) if ref[0] == "dir" else None, True))
+    out.append(Entry(
+      ref, ref[1] if ref[0] == "repo" else name_of(ref[1]), where[ref], len({s[0] for s in found if os.path.isdir(s[0])}),
+      max((s[1] for s in found if s[1]), default=None), top[2], top[3],
+      home.folder_pin(ref[1], records) if ref[0] == "dir" else None, True))
   return sorted(out, key=lambda e: (-(e.last or 0), e.name.lower(), e.ref))
 
 

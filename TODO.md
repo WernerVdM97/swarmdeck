@@ -30,7 +30,9 @@ None open.
 - [x] O1, clickable links: Jira keys (with `jira_url` set) and PRs are OSC 8 hyperlinks, and a click opens them or, over SSH, copies them. The swd tile in tmux-onebar opens the dashboard on a click
   - not checked: a tap from a phone, and `xdg-open` on a real Linux desktop or WSL
 - [ ] O2, lazy roadmap: call haiku only once a chat's detail is opened, plus a key to force a plan or summary for one session (this covers the on-demand "where is this at?" estimate). Open: what counts as "opened" (selected row, drill-in or pane focus), roadmap only or also a one-line summary, and how stats show the saving
-- [ ] O4, faces picker (deferred): the `faces` chip is a static label. Build a per-repo species picker saved to `faces.json`, or hide the chip until then
+- [x] O4, face picker: `swd faces`, `f` or the `faces` chip. Five glyph sets, a set for new repos, dealing it to all again, folders outside git hidden or in one group
+  - possible later: a set per parent folder, or one glyph per worktree
+  - not checked: taps from a phone
 - [ ] O5, popup fit-to-content (on hold): tmux cannot resize an open popup, so a `swd popup-size` subcommand would size it before `display-popup`
 - [ ] O6, pi adapter, on Linux: `.pi/agent/extensions/swd`, a `progress` tool, registering the extension with the pi presets, the pi estimator (DeepSeek Flash) and ledger; first the `python3 -I` glyph-width probe p7b and the full suite on bash 5 and GNU
 - [ ] O7, pulse reports to swd: `swd emit` from the pulse task runner, guarded by `command -v swd`, shows as headless
@@ -49,7 +51,7 @@ None open.
 
 ## Closed, do not reopen
 
-Resume cost (`--resume` keeps the session id and restores `total_cost_usd`); the ledger writes the day file before the index on purpose; two repos can share a face (8 species, by design); a PreToolUse blocked by a deny rule keeps the agent running until Stop; `kill-window` and `kill-session` fire no hook (reaped at the next tick); `WIDE_CLI` stays 90.
+Resume cost (`--resume` keeps the session id and restores `total_cost_usd`); the ledger writes the day file before the index on purpose; a PreToolUse blocked by a deny rule keeps the agent running until Stop; `kill-window` and `kill-session` fire no hook (reaped at the next tick); `WIDE_CLI` stays 90.
 
 ## Left behind on purpose
 

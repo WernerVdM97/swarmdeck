@@ -148,9 +148,11 @@ def _set_step(model, step):
 
 
 def _parent(card):
-  """The folder around a folder card, when that is one to offer."""
+  """The folder around a folder card, when that is one to offer: not the root or what holds the home
+  folder."""
   up = os.path.dirname(card.ref[1])
-  return up if up not in ("/", card.ref[1]) else None
+  above = os.path.dirname(os.path.realpath(os.path.expanduser("~")))
+  return None if up in ("/", card.ref[1]) or (above + "/").startswith(up + "/") else up
 
 
 def _folder_key(card, k):
@@ -384,7 +386,8 @@ def _mark(model, card, room):
   text = next((t for t in ("also on " + names_of(names), "also " + names_of(names)) if width(t) <= room), None)
   if text is None:
     more = names_of(names)[len(names[0]):]
-    text = cells.fit("also " + names[0], room - width(more)).rstrip() + more
+    left = room - width(more)
+    text = cells.fit("also " + names[0], left).rstrip() + more if left > 9 else "shared"
   return text, "warn" if model.book.free(model.key) else "fg_mute"
 
 
