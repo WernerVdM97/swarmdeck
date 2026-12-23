@@ -46,7 +46,7 @@ picks() {
   tmux set -g @swd_pill_pick '#{?#{e|<:#{client_width},63},#{E:@swd_pill_plain},#{E:@swd_pill_nf}}'
 }
 
-# display-popup takes -b, -S and -T from tmux 3.3. The leading major.minor of `tmux -V` decides
+# display-popup takes -b, -e, -S and -T from tmux 3.3. The leading major.minor of `tmux -V` decides
 # (3.2a is 3.2, 3.5 is 3.5); anything unparseable (master, next-3.6, openbsd-7.5) is new.
 popup_borders() {
   local v major minor
@@ -69,11 +69,13 @@ popup() {
   if [ -n "$bound" ] && [ "$bound" != "$key" ]; then
     tmux unbind-key "$bound"
   fi
-  # a square (heavy) border and a title where tmux has them; older tmux gets a plain popup
+  # a square (heavy) border and a title where tmux has them; older tmux gets a plain popup.
+  # A link opens or is copied depending on the client that opened the popup (links.py); a
+  # variable, because an swd older than this plugin would refuse a flag it does not know.
   local look="" style
   if popup_borders; then
     style="$(tmux show -gqv @swd_popup_style)"
-    look="-b heavy "
+    look="-e SWD_CLIENT_PID=#{client_pid} -b heavy "
     [ -n "$style" ] && look="$look-S '$style' "
     look="$look-T ' swd ' "
   fi

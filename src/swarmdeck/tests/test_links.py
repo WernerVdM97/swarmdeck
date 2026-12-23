@@ -72,40 +72,32 @@ class FollowTest(unittest.TestCase):
     self.assertEqual(self.wrote, [OSC52])
 
 
-class TmuxTest(tmuxharness.ServerBase):
-  load = False
+class ProcessTest(unittest.TestCase):
+  """What the environment of a process says about where its user sits."""
 
-  def setUp(self):
-    super().setUp()
-    self.pane_id = self.pane("w1")
-    p = mock.patch.dict(os.environ, {"SWD_TMUX_SOCKET": SOCK, "TMUX_TMPDIR": tmuxharness.tmpdir(),
-                                     "TMUX_PANE": self.pane_id, "SSH_CONNECTION": "x"})
-    p.start()
-    self.addCleanup(p.stop)
+  def over_ssh(self, **env):
+    p = subprocess.Popen(["sleep", "30"], env=dict({"PATH": "/usr/bin:/bin"}, **env))
+    self.addCleanup(p.wait)
+    self.addCleanup(p.kill)
+    return wait_for(lambda: links._over_ssh(str(p.pid)) is not None, 1) and links._over_ssh(str(p.pid))
 
-  def test_the_last_client_to_attach_says_where_the_user_is(self):
-    self.assertFalse(links._remote())  # made without SSH, whatever this process has
-    tmux("set-environment", "-t", "t", "SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22")
-    del os.environ["SSH_CONNECTION"]
-    self.assertTrue(links._remote())
-    tmux("set-environment", "-t", "t", "-u", "SSH_CONNECTION")  # tmux does not track it
-    self.assertFalse(links._remote())
-    os.environ["SSH_CONNECTION"] = "x"
-    self.assertTrue(links._remote())
+  def test_an_ssh_login_is_seen_in_its_environment(self):
+    if sys.platform == "darwin":  # it hides the environment of its own programs, such as sleep
+      self.skipTest("see TwoClientsTest")
+    self.assertIs(self.over_ssh(TERM="xterm", SSH_AUTH_SOCK="/x"), False)
+    for name in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+      self.assertIs(self.over_ssh(TERM="xterm", **{name: "192.0.2.1 1"}), True, name)
 
-  def test_tmux_copies_the_link_to_the_terminal(self):
-    client = self.attach()
-    wrote = []
-    for url in (URL, URL + ";"):
-      self.assertEqual(links._copy(url, wrote.append), "link copied")
-      self.assertEqual(tmux("show-buffer")[1], url)
-    self.assertEqual(wrote, [])
-    want = base64.b64encode(URL.encode())
-    self.assertTrue(wait_for(lambda: b"\x1b]52;" in client.buf and want in client.buf), bytes(client.buf[-300:]))
+  def test_an_environment_that_cannot_be_read(self):
+    self.assertIsNone(links._over_ssh("1") if os.getuid() else None)
+    self.assertIsNone(links._over_ssh(str(2 ** 22 + 12345)))
+    with mock.patch.object(links.subprocess, "run", side_effect=OSError):
+      self.assertIsNone(links._over_ssh(str(2 ** 22 + 12345)))
 
 
-class PopupTest(tmuxharness.ServerBase):
-  """A click on a PR in the real popup, on a private server."""
+class LinkBase(tmuxharness.ServerBase):
+  """A click on a PR in the real dashboard, on a private server, with an opener that logs."""
+  SSH = "192.0.2.1 1 192.0.2.2 22"
 
   def setUp(self):
     super().setUp()
@@ -113,21 +105,26 @@ class PopupTest(tmuxharness.ServerBase):
     self.stub("opener", 'printf "%%s\\n" "$#|$1" >> "%s"' % self.log)
     self.stub("swd", 'SWD_OPENER="$HOME/bin/opener" exec "%s" "$@"' % tmuxharness.SWD)
     self.assertEqual(tmux("set", "-g", "mouse", "on")[0], 0)
-
-  def popup(self):
     from swarmdeck import store
     now = time.time()
     with mock.patch.dict(os.environ, {"SWD_STATE_DIR": self.state}):
       store.save({"id": "a1", "state": "running", "ts": now, "state_since": now, "pane": self.pane("w1"),
                   "label": "Link me", "pr": 7, "pr_url": "https://example.invalid/pull/7"})
-    screen = Screen(self.env, 100, 30)
+
+  def screen(self, name="", **env):
+    """A terminal with a client of the server, attached last."""
+    n = len(tmux("list-clients")[1].splitlines())
+    screen = Screen(dict(self.env, **env), 100, 30, name)
     self.addCleanup(screen.close)
-    self.assertTrue(wait_for(lambda: tmux("list-clients")[1]), "no client")
-    screen.send("\x02a")
-    self.assertTrue(wait_for(lambda: screen.find("Link me"), 15), "\n".join(screen.lines()))
-    screen.send(" ")
-    screen.click("#7")
+    self.assertTrue(wait_for(lambda: len(tmux("list-clients")[1].splitlines()) > n), "no client")
     return screen
+
+  def popup(self, screen, key="\x02a"):
+    screen.send(key)
+    self.assertTrue(wait_for(lambda: screen.find("Link me"), 15), "\n".join(screen.lines()))
+    if not screen.find("#7"):
+      screen.send(" ")
+    screen.click("#7")
 
   def opened(self):
     try:
@@ -136,23 +133,94 @@ class PopupTest(tmuxharness.ServerBase):
     except OSError:
       return ""
 
-  def test_it_opens_the_page(self):
-    screen = self.popup()
+  def assertOpens(self, screen):
     self.assertTrue(wait_for(self.opened, 10), "\n".join(screen.lines()))
     self.assertEqual(self.opened(), "1|https://example.invalid/pull/7\n")
+    self.assertFalse(screen.find("link copied"))
+    os.unlink(self.log)
+
+  def assertCopies(self, screen, note="link copied"):
+    self.assertTrue(wait_for(lambda: screen.find(note), 10), "\n".join(screen.lines()))
+    self.assertEqual(tmux("show-buffer")[1], "https://example.invalid/pull/7")
+    self.assertEqual(self.opened(), "")
+
+
+class PopupTest(LinkBase):
+  def test_it_opens_the_page(self):
+    screen = self.screen()
+    self.popup(screen)
+    self.assertOpens(screen)
     self.assertTrue(screen.find("#7"))  # still open
 
   @tmuxharness.needs_tmux_34
   def test_tmux_passes_the_hyperlink_on_to_a_terminal_that_knows_them(self):
     tmux("set", "-as", "terminal-features", ",*:hyperlinks")
-    self.assertRegex(self.popup().raw(), "\x1b\\]8;[^;]*;https://example.invalid/pull/7\x1b")
+    screen = self.screen()
+    self.popup(screen)
+    self.assertRegex(screen.raw(), "\x1b\\]8;[^;]*;https://example.invalid/pull/7\x1b")
 
   def test_after_an_attach_over_ssh_it_copies_the_link(self):
-    self.env["SSH_CONNECTION"] = "192.0.2.1 1 192.0.2.2 22"  # what the attaching client has
-    screen = self.popup()
-    self.assertTrue(wait_for(lambda: screen.find("link copied"), 10), "\n".join(screen.lines()))
-    self.assertEqual(tmux("show-buffer")[1], "https://example.invalid/pull/7")
-    self.assertEqual(self.opened(), "")
+    screen = self.screen(SSH_CONNECTION=self.SSH)
+    self.popup(screen)
+    self.assertCopies(screen)
+
+
+class TwoClientsTest(LinkBase):
+  """The desktop and a phone on one session: the one that clicks decides, whoever attached last."""
+
+  def both(self, last):
+    tmux("set", "-as", "terminal-features", ",*:clipboard")
+    out = {}
+    for name in ("desk", "phone") if last == "phone" else ("phone", "desk"):
+      out[name] = self.screen(name, **({"SSH_CONNECTION": self.SSH} if name == "phone" else {}))
+      out[name]._tmux("set", "-s", "set-clipboard", "on")  # keep what the terminal is told to copy
+    return out["desk"], out["phone"]
+
+  def clipboard(self, screen):
+    return screen._run("show-buffer")[1]
+
+  def check(self, last, show, hide=lambda screen: None):
+    desk, phone = self.both(last)
+    for _ in range(2):
+      show(desk)
+      self.assertOpens(desk)
+      hide(desk)
+      show(phone)
+      self.assertCopies(phone)
+      self.assertTrue(wait_for(lambda: self.clipboard(phone)), "not on the phone's clipboard")
+      self.assertEqual(self.clipboard(desk), "")
+      hide(phone)
+
+  def quit(self, screen):
+    screen.send("q")
+    self.assertTrue(wait_for(lambda: not screen.find("Link me")), "\n".join(screen.lines()))
+
+  def test_in_the_popup_with_the_phone_attached_last(self):
+    self.check("phone", self.popup, self.quit)
+
+  def test_in_the_popup_with_the_desktop_attached_last(self):
+    self.check("desk", self.popup, self.quit)
+
+  def test_in_a_pane(self):
+    self.stub("swd-pane", 'exec "$HOME/bin/swd" dash --cli')
+    self.assertEqual(tmux("new-window", "-t", "t:", "-n", "dash", os.path.join(self.home, "bin", "swd-pane"))[0], 0)
+
+    def show(screen):
+      self.assertTrue(wait_for(lambda: screen.find("#7"), 15), "\n".join(screen.lines()))
+      screen.click("#7")
+      time.sleep(0.3)
+    self.check("phone", show, lambda screen: (screen.send("j"), wait_for(lambda: not screen.find("link copied"))))
+
+  def test_a_popup_that_does_not_say_whose_it_is(self):
+    tmux("bind-key", "-n", "F5", "display-popup", "-E", "-w", "58", "-h", "22", "swd dash --popup")
+    desk, phone = self.both("desk")
+    self.popup(desk, "\x1b[15~")
+    self.assertCopies(desk, "link copied, SSH or not is unclear")
+    self.quit(desk)
+    phone.close()
+    self.assertTrue(wait_for(lambda: len(tmux("list-clients")[1].splitlines()) == 1))
+    self.popup(desk, "\x1b[15~")  # one client left, so it is that one
+    self.assertOpens(desk)
 
 
 if __name__ == "__main__":

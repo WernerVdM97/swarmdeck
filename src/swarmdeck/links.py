@@ -13,6 +13,9 @@ from swarmdeck import tmuxio
 # printable ASCII only: a link goes into an escape sequence as it is
 _SAFE = re.compile(r"https?://[!-~]+\Z")
 MAX = 2000
+# in an environment with NUL or, from ps, a space between the variables
+_SSH = re.compile(r"(?:^|[\0 ])SSH_(?:CONNECTION|CLIENT|TTY)=[^\0 ]")
+_TERM = re.compile(r"(?:^|[\0 ])TERM=")
 
 
 def safe(url):
@@ -25,20 +28,50 @@ def jira_url(base, key):
   return safe(base.rstrip("/") + "/" + key) if safe(base) and key else None
 
 
-def _remote():
-  """Whether the user sits at another machine. The environment of a pane dates from when the
-  pane was made, so tmux is asked who attached last."""
-  if os.environ.get("TMUX_PANE"):
-    p = tmuxio._tmux(["show-environment", "SSH_CONNECTION"])
-    if p is not None and p.returncode == 0:
-      return not p.stdout.startswith("-")
-  return bool(os.environ.get("SSH_CONNECTION"))
-
-
-def _copy(url, write):
-  # tmux drops an OSC 52 from inside by default, so there it is asked to send one itself
-  p = tmuxio._tmux(["set-buffer", "-w", tmuxio._arg(url)])
+def _clients():
+  """The tmux clients a click may come from, as (pid, name): only one when it is known which."""
+  p = tmuxio._tmux(["list-clients", "-F", "#{client_pid} #{client_name}"])
   if p is None or p.returncode != 0:
+    return []
+  every = dict(line.split(" ", 1) for line in p.stdout.splitlines() if " " in line)
+  pid, pane = os.environ.get("SWD_CLIENT_PID"), os.environ.get("TMUX_PANE")  # the first is set by the popup's key
+  if pid not in every and pane:
+    # tmux names the client that was used last, and that is the one that clicked
+    p = tmuxio._tmux(["display-message", "-p", "-t", pane, "#{client_pid}"])
+    pid = p.stdout.strip() if p is not None and p.returncode == 0 else None
+  return [(pid, every[pid])] if pid in every else sorted(every.items())
+
+
+def _over_ssh(pid):
+  """Whether a process belongs to an SSH login, None when its environment cannot be read. Linux
+  has that in /proc; ps prints it on macOS."""
+  try:
+    with open("/proc/%s/environ" % pid, encoding="utf-8", errors="replace") as f:
+      env = f.read()
+  except OSError:
+    try:
+      env = subprocess.run(["ps", "-Eww", "-o", "command=", "-p", pid], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
+                           errors="replace", timeout=tmuxio.TIMEOUT).stdout
+    except (OSError, subprocess.SubprocessError):
+      return None
+  if _SSH.search(env):
+    return True
+  return False if _TERM.search(env) else None  # a tmux client always has TERM
+
+
+def _remote(clients):
+  """Whether the user who clicked sits at another machine, None when that is unclear."""
+  if tmuxio._socket_args() is None:
+    return bool(os.environ.get("SSH_CONNECTION"))
+  where = {_over_ssh(pid) for pid, _ in clients}
+  return where.pop() if len(where) == 1 else None
+
+
+def _copy(url, write, clients=()):
+  # tmux drops an OSC 52 from inside by default, so there it is asked to send one itself
+  sent = [tmuxio._tmux(["set-buffer", "-w", "-t", name, tmuxio._arg(url)]) for _, name in clients]
+  if not sent or any(p is None or p.returncode != 0 for p in sent):
     write("\x1b]52;c;%s\x07" % base64.b64encode(url.encode("ascii")).decode("ascii"))
   return "link copied"
 
@@ -48,12 +81,16 @@ def follow(url, write):
   the terminal. Returns what to tell the user, None when the browser says it all."""
   if not safe(url):
     return None
-  if _remote():
-    return _copy(url, write)
+  clients = _clients()
+  remote = _remote(clients)
+  if remote is None:
+    return _copy(url, write, clients) + ", SSH or not is unclear"
+  if remote:
+    return _copy(url, write, clients)
   opener = os.environ.get("SWD_OPENER") or ("open" if sys.platform == "darwin" else "xdg-open")
   try:
     subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
   except OSError:
-    return _copy(url, write)
+    return _copy(url, write, clients)
   return None

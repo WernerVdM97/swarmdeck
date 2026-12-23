@@ -31,7 +31,7 @@ Up and down or `j` and `k` move, Enter jumps to the pane (a background session w
 
 Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI). A headless run has no pane, so its face opens it too. In the drill-in a tap on the heading's face jumps and anywhere else on the heading goes back. A needs-you strip jumps, the est and bell pills toggle, and the wheel scrolls.
 
-Links: an underlined Jira key or PR number opens in your browser when you click it, and the dashboard stays open. Over SSH the browser would open on the wrong machine, so the link is copied to your clipboard instead and the footer says so; the same happens when there is no command to open it with. Jira keys need [`jira_base`](configuration.md). Terminals that know hyperlinks can also open them their own way (usually cmd or ctrl and a click), see [tmux.md](tmux.md#links) for inside tmux.
+Links: an underlined Jira key or PR number opens in your browser when you click it, and the dashboard stays open. Over SSH the browser would open on the wrong machine, so the link is copied to your clipboard instead and the footer says so; the same happens when there is no command to open it with. With a desktop and a phone on the same session, the one that clicks counts; when swd cannot tell which that is, it copies. Jira keys need [`jira_base`](configuration.md). Terminals that know hyperlinks can also open them their own way (usually cmd or ctrl and a click), see [tmux.md](tmux.md#links) for inside tmux.
 
 ### Stop, remove, reset
 
