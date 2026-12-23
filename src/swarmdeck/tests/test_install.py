@@ -120,6 +120,15 @@ class InstallTest(InstallCase):
                      ["current", "v1.1.0"])
     self.assertIn("usage: swd", self.run_swd("--help")[1])
 
+  def test_an_update_names_onebar_rebuild_where_onebar_is_installed(self):
+    hint = "onebar rebuild"
+    self.assertNotIn(hint, self.install("--ref", "one")[1])
+    self.assertNotIn(hint, self.install("--ref", "two")[1])
+    self.stub("onebar", "exit 0\n")
+    self.assertIn(hint, self.install("--ref", "three")[1])
+    self.assertEqual(self.install("--uninstall")[0], 0)
+    self.assertNotIn(hint, self.install("--ref", "one")[1])  # a first install needs a new config line anyway
+
   def test_the_same_version_twice_is_idempotent(self):
     self.install()
     first = sorted(self.files())

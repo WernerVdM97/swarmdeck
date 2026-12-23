@@ -69,7 +69,8 @@ main() {
   version="$(printf '%s' "$version" | tr '/ ' '--')"
   case "$version" in current|.*|-*) die "cannot install a version called $version" ;; esac
 
-  local made_bin=0
+  local made_bin=0 update=0
+  if [ -L "$data/current" ]; then update=1; fi
   if [ ! -d "$bin" ]; then made_bin=1; fi
   mkdir -p "$data" "$bin"
   if [ ! -f "$data/.installer" ]; then
@@ -115,6 +116,9 @@ main() {
   command -v tmux >/dev/null 2>&1 || warn "tmux not found: the dashboard works, the tmux tabs and tile need tmux"
   say "tmux: with TPM add  set -g @plugin '$OWNER/$REPO'  to tmux.conf, or without it add this line:"
   say "  run-shell $data/current/swarmdeck.tmux"
+  if [ "$update" = 1 ] && { command -v onebar >/dev/null 2>&1 || [ -x "$bin/onebar" ]; }; then
+    say "tmux-onebar keeps the old swd tile until you run:  onebar rebuild"
+  fi
   say "done. Check the setup with:  swd doctor"
   return "$rc"
 }
