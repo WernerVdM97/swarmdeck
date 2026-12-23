@@ -33,7 +33,7 @@ Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anyw
 
 ### Stop, remove, reset
 
-- `s` stops the selected background session with its harness's own command (`claude stop`, which keeps the conversation). It asks first. A session in a pane is yours to end there.
+- `s` stops the selected background session with its harness's own command (`claude stop`, which keeps the conversation). It asks first, and says so when the session or its subagents are still working. After a yes the stop runs to its end even when you close the dashboard. A session in a pane is yours to end there.
 - `x` removes the selected background session, running or exited, from everything swd shows. It only hides: nothing is stopped or deleted, so it does not ask. The session is back as soon as it gets a prompt, starts working or needs you. One that is removed while it works stays away, and quiet, until its next prompt or question.
 - `r` clears rows that are over, and asks first with a count per kind: what `swd tick` would drop, an older agent of a pane that shows a newer one in the same process, an agent without a pane that has no process on record, and the finished subagents of live agents. No agent is stopped. Unlike `swd clear --all` it keeps every agent whose process is alive.
 
