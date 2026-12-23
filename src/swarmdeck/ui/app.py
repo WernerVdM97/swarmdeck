@@ -20,7 +20,8 @@ Keys:
   r                  reset: clear stale rows and finished subagents, after a yes
   ctrl-l             repaint
   q esc ctrl-c       quit (esc closes an open drill-in first)
-A question is answered by y or a tap on its yes tile; anything else, Esc included, means no.
+A question is answered by y or a tap on its yes tile; anything else, Esc and a resize included,
+means no.
 Mouse and touch: a tap on an agent's face or state glyph (the first JUMP_X cells of its rows)
 jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI).
 In the drill-in a tap on the heading's face jumps, anywhere else on the heading goes back. A
@@ -423,25 +424,30 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
     due = polled = 0.0
     repaint = True
     full = True
+    asked = None  # the question on the screen
     while True:
       now = time.monotonic()
       if repaint or now >= due:
         view = dash.view(cols, rows)
         out = to_ansi(view.grid, None if full else prev)
+        if dash.state.confirm is not None and dash.state.confirm is not asked:
+          term.discard()  # nothing typed before the question shows may answer it
+        asked = dash.state.confirm
         term.write(("\x1b[2J" if full and prev is not None else "") + out)
         prev, full, repaint = view.grid, False, False
         period = frame_period(view.ctx)
         due = now + period
       timeout = max(0.0, min(due, polled + POLL_S) - now)
-      asked = dash.state.confirm
       for ev in term.wait(timeout):
         if ev[0] == "resize":
           cols, rows = term.size()
           dash.set_width(cols)
           full = repaint = True
+          if dash.state.confirm is not None:
+            dash.apply(ev, cols)  # the tiles have moved: that is a no
           continue
         if dash.state.confirm is not None and dash.state.confirm is not asked and ev[0] != "eof":
-          continue  # typed on: nobody has seen the question yet
+          continue
         if ev[0] == "click":
           if cols < MIN_W or rows < MIN_H:
             continue

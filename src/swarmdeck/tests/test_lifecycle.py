@@ -396,8 +396,8 @@ class ExitedTest(LifeBase):
 # ---------- the real loop ----------
 
 CHILD = textwrap.dedent("""
-  import json, os, sys
-  from swarmdeck import harness
+  import os, sys, time
+  from swarmdeck import harness, reap
   from swarmdeck.ui import app
   LOG = os.environ["FAKE_LOG"]
   class Fake(harness.Harness):
@@ -412,6 +412,14 @@ CHILD = textwrap.dedent("""
       return True, ""
   harness.ADAPTERS.clear()
   harness.ADAPTERS["fake"] = Fake()
+  facts = reap.facts
+  def slow():
+    with open(LOG, "a") as f:
+      f.write("scan\\n")
+    time.sleep(0.6)
+    return facts()
+  if os.environ.get("SLOW_SCAN"):
+    reap.facts = slow
   sys.exit(app.run("popup", tier="nerd"))
 """)
 
@@ -421,7 +429,8 @@ class LoopTest(Env):
     self.log = os.path.join(self.tmp, "log")
     self.save(records)
     p = Pty(self, [], kw.get("size", (62, 23)),
-            {"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"], "FAKE_LOG": self.log},
+            dict({"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"],
+                  "FAKE_LOG": self.log}, **kw.get("env", {})),
             cmd=[sys.executable, "-c", CHILD])
     p.wait_for(lambda s: s.find(MARK), what="first paint")
     return p
@@ -431,7 +440,7 @@ class LoopTest(Env):
     x = p.screen.line(y).index(needle)
     p.send("\x1b[<0;%d;%dM" % (x + 1, y + 1))
 
-  def stopped(self):
+  def logged(self):
     if not os.path.exists(self.log):
       return []
     with open(self.log) as f:
@@ -445,12 +454,12 @@ class LoopTest(Env):
       p.wait_for(lambda s: s.find("(y)es") and s.find("Stop title a?"), what="the question")
       self.tap(p, answer)
       p.wait_for(lambda s: not s.find("(y)es"), what="the question gone")
-    self.assertEqual(self.stopped(), [])
+    self.assertEqual(self.logged(), [])
     p.send("s")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     self.tap(p, "(y)es")
     p.wait_for(lambda s: s.find("stopped title a"), what="the result")
-    self.assertEqual(self.stopped(), ["stop h-a"])
+    self.assertEqual(self.logged(), ["stop h-a"])
     self.assertEqual(store.load("a")["state"], "gone")
     p.send("q")
     self.assertEqual(p.wait_exit(), 0)
@@ -475,17 +484,32 @@ class LoopTest(Env):
     p.send("sy")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     p.pump(0.3)
-    self.assertEqual(self.stopped(), [])
+    self.assertEqual(self.logged(), [])
     self.assertTrue(p.screen.find("(y)es"))
 
-  def test_a_resize_keeps_the_question(self):
-    p = self.start(bg("a", pid=DEAD))
-    p.send("s")
+  def test_what_was_typed_during_the_scan_is_no_answer(self):
+    p = self.start(rec("x", pid=DEAD), env={"SLOW_SCAN": "1"})
+    p.send("r")
+    p.wait_for(lambda s: self.logged(), what="the scan")
+    p.send("y\x1b[<0;1")  # and the start of a tap
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
-    p.resize(100, 30)
-    p.wait_for(lambda s: s.line(1) == glyphs.STRUCT["rule"] * 100 and s.find("(y)es"), what="it again")
-    self.tap(p, "(y)es")
-    p.wait_for(lambda s: s.find("stopped title a"), what="the result")
+    p.pump(0.5)
+    self.assertTrue(p.screen.find("(y)es"))
+    self.assertIsNotNone(store.load("x"))
+    p.send("y")
+    p.wait_for(lambda s: s.find("cleared 1 row"), what="the result")
+
+  def test_a_resize_means_no(self):
+    p = self.start(rec("x", pid=DEAD))
+    for size in ((100, 30), (58, 20)):
+      p.send("r")
+      p.wait_for(lambda s: s.find("(y)es"), what="the question")
+      p.resize(*size)
+      p.wait_for(lambda s: s.line(1) == glyphs.STRUCT["rule"] * size[0] and not s.find("(y)es"), what="it gone")
+      p.send("y")
+      p.pump(0.3)
+      self.assertIsNotNone(store.load("x"))
+    self.assertIsNone(p.proc.poll())
 
 
 if __name__ == "__main__":

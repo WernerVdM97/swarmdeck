@@ -37,7 +37,7 @@ Mouse and touch: a tap on an agent's face or state glyph jumps to its pane; anyw
 - `x` removes the selected background session, running or exited, from everything swd shows. It only hides: nothing is stopped or deleted, so it does not ask. The session is back as soon as it gets a prompt, starts working or needs you. One that is removed while it works stays away, and quiet, until its next prompt or question.
 - `r` clears rows that are over, and asks first with a count per kind: what `swd tick` would drop, an older agent of a pane that shows a newer one in the same process, an agent without a pane that has no process on record, and the finished subagents of live agents. No agent is stopped. Unlike `swd clear --all` it keeps every agent whose process is alive.
 
-The question is a box with a `(y)es` and a `(n)o` tile: `y` or a tap on yes goes ahead, anything else, Esc included, means no. What came of it shows in the footer until the next key.
+The question is a box with a `(y)es` and a `(n)o` tile: `y` or a tap on yes goes ahead, anything else means no, and so do Esc and a change of the terminal's size. What came of it shows in the footer until the next key.
 
 Background sessions that have exited are a group of their own at the end of the list, as their harness lists them (`claude agents`). swd asks when the dashboard opens, when a background session goes and every 5 minutes. They count nowhere and `swd ls` leaves them out. Enter opens one again.
 
