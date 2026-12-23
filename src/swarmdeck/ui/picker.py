@@ -31,13 +31,16 @@ MIN_W, MIN_H = 30, 8
 TALL, SHORT = 6, 4  # rows of a card
 HEAD = " %sfaces "
 HIDDEN_KEY = "."
+# the actions that write; the others only ask or tell
+SAVES = ("save", "set", "deal_now", "undo_now", "hide", "group_now", "ungroup")
 
 # sel: the ref of the card the cursor is on; open: its glyphs show; focus: "species" or "greek",
-# what the arrows change there; pick: the faces shown but not saved; top: the first row of cards on
-# the screen; hidden: hidden folders are listed; confirm: the question that waits for an answer
+# what the arrows change there; pick: the faces the user has gone to and not saved; top: the first
+# row of cards on the screen; hidden: hidden folders are listed; confirm: the question that waits for
+# an answer
 State = namedtuple("State", "sel open focus pick top hidden confirm",
                    defaults=(None, False, "species", None, 0, False, None))
-# face: {"species", "greek"} or None before the first; dim: hidden, or never used
+# face: {"species", "greek"}, or what there is of it; dim: hidden, or never used
 Card = namedtuple("Card", "ref entry face dim hidden")
 # cols x rows: how many cards show; cw, ch, gap: a card's cells and the blank row below it
 Geo = namedtuple("Geo", "cols rows cw ch gap top strip")
@@ -82,7 +85,7 @@ class Model(object):
     self._holders = {key: {} for key in faces.KEYS}
     held = {ref: (self._name(ref), face) for ref, face in book.saved.items()
             if ref[0] != "dir" or not book.grouped(ref[1])}
-    held.update((c.ref, (c.entry.name, c.face)) for c in self.cards if c.face)
+    held.update((c.ref, (c.entry.name, c.face)) for c in self.cards)
     for ref, (name, face) in sorted(held.items(), key=lambda kv: (kv[1][0].lower(), kv[0])):
       for key, v in face.items():
         self._holders[key].setdefault(v, []).append((ref, name))
@@ -92,12 +95,7 @@ class Model(object):
     return ref[1] if ref[0] == "repo" else "other" if ref == faces.OTHER else facelist.name_of(ref[1])
 
   def _card(self, e, hidden=False):
-    face = dict(self.book.saved.get(e.ref, {}))
-    if e.ref[0] == "dir":
-      face = faces.folder(e.ref[1], e.pin, self.book.data)
-    elif face or e.ran:  # incomplete only when it could not be saved
-      face = dict({key: self.book.auto(e.ref, key, e.name) for key in faces.KEYS if key not in face}, **face)
-    return Card(e.ref, e, face or None, hidden or not e.ran, hidden)
+    return Card(e.ref, e, self.book.has(e.ref, e.pin), hidden or not e.ran, hidden)
 
   def card(self, ref):
     return next((c for c in self.cards if c.ref == ref), None)
@@ -117,8 +115,8 @@ class Model(object):
     return faces.drawn(face, self.tier)
 
   def deals(self):
-    """The refs a new deal starts with: what is listed and has a face."""
-    return [c.ref for c in self.cards if c.face and not c.hidden]
+    """[(ref, face)] that a new deal starts with: what is listed and has a face."""
+    return [(c.ref, c.face) for c in self.cards if self.key in c.face and not c.hidden]
 
 
 def normalize(st, model, old=()):
@@ -127,17 +125,26 @@ def normalize(st, model, old=()):
   if st.sel not in model.refs:
     at = min(old.index(st.sel) if st.sel in old else 0, len(model.refs) - 1)
     st = st._replace(sel=model.refs[at] if model.refs else None, open=False, pick=None)
-  if not model.nerd and st.focus != "greek":
-    st = st._replace(focus="greek")
+  if not model.nerd:  # what cannot show here cannot be saved here
+    st = st._replace(focus="greek", pick=st.pick and {k: v for k, v in st.pick.items() if k == "greek"})
   return st
 
 
 def opened(st, model, ref):
-  card = model.card(ref)
-  if card is None:
-    return st
-  pick = dict(card.face or {key: model.auto(card, key) for key in faces.KEYS})
-  return st._replace(sel=ref, open=True, pick=pick, focus=model.key)
+  return st if model.card(ref) is None else st._replace(sel=ref, open=True, pick={}, focus=model.key)
+
+
+def shown(model, card, st):
+  """The faces of the opened card as they show: the pick, else what it has now, else a free one."""
+  return {key: st.pick.get(key) or card.face.get(key) or model.auto(card, key) for key in faces.KEYS}
+
+
+def changes(model, card, st):
+  """What saving writes: what the user changed, and the glyph on offer when the card has none yet."""
+  new = {key: v for key, v in st.pick.items() if v != card.face.get(key)}
+  if model.key not in card.face:
+    new.setdefault(model.key, shown(model, card, st)[model.key])
+  return new
 
 
 # ---------- input ----------
@@ -187,6 +194,8 @@ def _on_cards(st, model, k, geo):
     return st, _set_step(model, 1 if k == "tab" else -1)
   if k in ("D", "d"):
     return st, ("deal",)
+  if k == "u" and model.book.undo:
+    return st, ("undo",)
   if k == HIDDEN_KEY:
     return st._replace(hidden=not st.hidden), None
   return st, _folder_key(card, k)
@@ -194,15 +203,15 @@ def _on_cards(st, model, k, geo):
 
 def _on_faces(st, model, k):
   card = model.card(st.sel)
-  rows = model.rows(st.focus)
-  r, c = next((i, row.index(st.pick[st.focus])) for i, row in enumerate(rows) if st.pick[st.focus] in row)
+  rows, at = model.rows(st.focus), shown(model, card, st)[st.focus]
+  r, c = next((i, row.index(at)) for i, row in enumerate(rows) if at in row)
   go = {"left": (r, c - 1), "h": (r, c - 1), "right": (r, c + 1), "l": (r, c + 1), "up": (r - 1, c), "k": (r - 1, c),
         "down": (r + 1, c), "j": (r + 1, c), "home": (r, 0), "end": (r, 99)}
   if k in go:
     r = max(0, min(len(rows) - 1, go[k][0]))
     return _picked(st, st.focus, rows[r][max(0, min(len(rows[r]) - 1, go[k][1]))]), None
   if k == "enter":
-    new = {key: v for key, v in st.pick.items() if not card.face or card.face[key] != v}
+    new = changes(model, card, st)
     return st._replace(open=False, pick=None), ("save", card.ref, new) if new else None
   if k in ("esc", "q", "backspace"):
     return st._replace(open=False, pick=None), None
@@ -318,7 +327,7 @@ def _strip(c, model, st, y):
   first = model.card(st.sel)
   x = 1
   for card in [first] + [d for d in model.cards if d is not first]:
-    if card is None or not card.face or card.dim:
+    if card is None or model.key not in card.face or card.dim:
       continue
     line = tab(model, card, card.face, card is first)
     if x + line.w > c.w:
@@ -328,18 +337,24 @@ def _strip(c, model, st, y):
     x += line.w + 1
 
 
-def _hints(c, pairs, y=None, x=1):
-  """Keys and what they do, each of them a button. pairs: (rank, event key or None, label, word);
-  the highest ranks go first when they do not all fit."""
-  size = lambda ps: sum(width(p[2]) + width(p[3]) + 3 for p in ps) - 2
-  pairs = [p for p in pairs if p]
+def _hints(c, pairs, keep=-1):
+  """Keys and what they do at the bottom, each of them a button. pairs: (rank, event key or None,
+  label, word); the highest ranks go first when they do not all fit. Those up to `keep` lose
+  their words first: they have no other button."""
+  pairs, y, x = [p for p in pairs if p], c.h - 1, 1
+  size = lambda ps: sum(width(p[2]) + (width(p[3]) + 1 if p[3] else 0) + 2 for p in ps) - 2
   while pairs and x + size(pairs) > c.w:
-    pairs.remove(max(pairs, key=lambda p: p[0]))
+    top = max(pairs, key=lambda p: p[0])
+    if top[0] <= keep and top[3]:
+      pairs = [p[:3] + ("",) for p in pairs]
+    else:
+      pairs.remove(top)
   for _, key, label, word in pairs:
-    end = c.text(x, c.h - 1 if y is None else y, label, "fg", None, "b")
-    end = c.text(end + 1, c.h - 1 if y is None else y, word, "fg_mute")
+    end = c.text(x, y, label, "fg", None, "b")
+    if word:
+      end = c.text(end + 1, y, word, "fg_mute")
     if key:
-      c.hits.append((x, c.h - 1 if y is None else y, end, c.h if y is None else y + 1, ("key", key)))
+      c.hits.append((x, y, end, y + 1, ("key", key)))
     x = end + 2
 
 
@@ -380,7 +395,7 @@ def geometry(model, w, h):
 
 def _mark(model, card, room):
   """Where else a card's face is in use. Loud only while there is a free one to go to."""
-  names = model.also(card.ref, model.key, card.face[model.key]) if card.face else []
+  names = model.also(card.ref, model.key, card.face[model.key]) if model.key in card.face else []
   if not names:
     return None
   text = next((t for t in ("also on " + names_of(names), "also " + names_of(names)) if width(t) <= room), None)
@@ -400,8 +415,11 @@ def _draw_card(c, model, card, x, y, geo, on):
     c.text(x, y + i, side, edge)
     c.text(x + w - 1, y + i, side, edge)
   c.text(x, y + geo.ch - 1, bl + bar * (w - 2) + br, edge)
-  face = " %s " % (model.drawn(card.face) if card.face else "?")
-  fg, bg = ("on_accent", colour(card) or "fg_mute") if not card.dim else ("fg_faint", "surface_1")
+  has = model.key in card.face
+  face = " %s " % (model.drawn(card.face) if has else "?")
+  fg, bg = ("on_accent", colour(card) or "fg_mute") if has else ("fg", "surface_3")
+  if card.dim:
+    fg, bg = "fg_faint", "surface_1"
   name = ("fg", "b") if on else ("fg_faint" if card.dim else "fg_dim", "")
   mark = ("hidden", "fg_faint") if card.hidden else _mark(model, card, w - 4 if geo.ch == TALL else w - 13)
   icon = glyphs.glyph_sp("dir", model.tier)
@@ -465,14 +483,15 @@ def _draw_cards(c, model, st, geo):
   loose = card is not None and card.ref[0] == "dir"
   away = len(model.away)
   _hints(c, [
-    (6, None, "\u2190\u2192\u2191\u2193", "card"),
-    card and (1, "enter", "enter", "open"),
-    model.nerd and (4, "tab", "tab", "set for new repos" if wide else "set"),
-    model.cards and (3, "D", "D", "deal to all" if wide else "deal"),
-    loose and (2, "x", "x", "show" if card.hidden else "hide"),
-    loose and not card.hidden and (2, "o", "o", "other group" if wide else "group"),
-    away and (5, HIDDEN_KEY, HIDDEN_KEY, "fold hidden" if st.hidden else "%d hidden" % away),
-    (0, "esc", "esc", "leave")])
+    (9, None, "\u2190\u2192\u2191\u2193", "card"),
+    card and (7, "enter", "enter", "open"),
+    model.nerd and (8, "tab", "tab", "set for new repos" if wide else "set"),
+    model.deals() and (3, "D", "D", "deal to all" if wide else "deal"),
+    loose and (6, "x", "x", "show" if card.hidden else "hide"),
+    loose and not card.hidden and (6, "o", "o", "other group" if wide else "group"),
+    away and (2, HIDDEN_KEY, HIDDEN_KEY, "fold hidden" if st.hidden else "%d hidden" % away),
+    model.book.undo and (4, "u", "u", "undo deal" if wide else "undo"),
+    (0, "esc", "esc", "leave")], keep=4)  # the others are on the cards, the tabs or in an opened card
   return st._replace(top=top)
 
 
@@ -484,9 +503,9 @@ def _face_tile(c, model, card, st, x, y, key, value, w, h=1):
   that changes something."""
   text = dict(glyphs.SPECIES)[value] if key == "species" else value
   others = model.also(card.ref, key, value)
-  if st.pick[key] == value and (key == st.focus or _changed(card, st, key)):
+  if shown(model, card, st)[key] == value and (key == st.focus or key in changes(model, card, st)):
     fg, bg, fl = "on_accent", "warn" if _clash(model, card, st, key) else "accent", "b"
-  elif card.face and card.face[key] == value:
+  elif card.face.get(key) == value:
     fg, bg, fl = "fg", "surface_3", "b"
   else:
     fg, bg, fl = ("fg_faint", None, "") if others else ("fg", "surface_1", "")
@@ -496,34 +515,30 @@ def _face_tile(c, model, card, st, x, y, key, value, w, h=1):
   c.hits.append((x, y, x + w, y + h, ("pick", key, value)))
 
 
-def _changed(card, st, key):
-  return not card.face or card.face[key] != st.pick[key]
-
-
 def _clash(model, card, st, key):
   """Whether saving gives the card a face that is in use, when it need not be: with none left free a
   repo that has none yet can only be dealt a repeat."""
-  return (_changed(card, st, key) and bool(model.also(card.ref, key, st.pick[key]))
-          and (bool(card.face) or st.pick[key] != model.auto(card, key)))
+  v = changes(model, card, st).get(key)
+  return v is not None and bool(model.also(card.ref, key, v)) and (key in card.face or v != model.auto(card, key))
 
 
 def _status(model, card, st, w):
   """The pick in words: free, what the card has now, or who else has it."""
-  line = L()
+  line, face, new = L(), shown(model, card, st), changes(model, card, st)
   for key in faces.KEYS:
-    others = model.also(card.ref, key, st.pick[key])
+    others = model.also(card.ref, key, face[key])
     if key != st.focus and not _clash(model, card, st, key):
       continue
     if line.w:
       line.sp(3)
-    line.add(st.pick[key], "fg", None, "b").sp(2)
+    line.add(face[key], "fg", None, "b").sp(2)
     if others:
       line.add("also on " + ", ".join(others[:2]) + (" +%d" % (len(others) - 2) if len(others) > 2 else ""), "warn",
-               None, "b" if _changed(card, st, key) else "i")
-    elif _changed(card, st, key):
-      line.add("free", "ok")
-    else:
+               None, "b" if key in new else "i")
+    elif card.face.get(key) == face[key]:
       line.add("the one it has", "fg_mute")
+    else:
+      line.add("free", "ok")
   return layout._clip(line, w)
 
 
@@ -537,7 +552,7 @@ def _sample(model, card, st):
     rec = {"id": e.agent or e.name, "state": "running", "ts": model.now, "state_since": model.now - 720, "pane": "%0",
            "label": "An agent at work", "progress": "3/7"}
     rec.update({"repo": e.name, "branch": "main"} if e.ref[0] == "repo" else {"cwd": e.path or "/" + e.name})
-  return dict(rec, face=st.pick)
+  return dict(rec, face=shown(model, card, st))
 
 
 def _row(model, card, st, w):
@@ -576,7 +591,7 @@ def _folder_tiles(c, model, card, x, y):
 def _draw_faces(c, model, st):
   """The opened card: rows of (rank, height, draw); the highest ranks go first on a low screen."""
   card = model.card(st.sel)
-  w, h, e = c.w, c.h, card.entry
+  w, h, e, face = c.w, c.h, card.entry, shown(model, card, st)
   wide = w >= layout.WIDE_CLI
   x0 = 1 if not model.nerd else 14 if wide else 10 if w >= 54 else 1
   left = x0 if wide else 1
@@ -597,7 +612,7 @@ def _draw_faces(c, model, st):
   def set_row(i):
     name, members = glyphs.SETS[i]
     def draw(y):
-      label(y, name, st.focus == "species" and st.pick["species"] in dict(members))
+      label(y, name, st.focus == "species" and face["species"] in dict(members))
       for j, (n, _) in enumerate(members):
         _face_tile(c, model, card, st, x0 + j * step, y, "species", n, size)
     return draw
@@ -626,7 +641,7 @@ def _draw_faces(c, model, st):
       label(y, "tmux tab")
     x = left
     for current in (True, False):
-      line = tab(model, card, st.pick, current, _sample(model, card, st)["state"])
+      line = tab(model, card, face, current, _sample(model, card, st)["state"])
       c.line(x, y, line)
       x += line.w + 1
 
@@ -644,7 +659,7 @@ def _draw_faces(c, model, st):
   if model.nerd:
     for i in range(len(glyphs.SETS)):
       rows += [(0, 1, set_row(i))] + ([pad(30)] if wide else [])
-    rows += [(5, 1, letters)]
+    rows += [(0 if "greek" in changes(model, card, st) else 5, 1, letters)]  # nothing is saved unseen
   else:
     rows += [(0, (big + 1) * (10 // each) - 1, big_letters)]
   rows += [pad(22), (2, 1, status), pad(21), (6, 2, dashboard), pad(23), (7, 1, tabs), pad(20), (0, tall, buttons)]
@@ -700,7 +715,7 @@ class Picker(object):
 
   def _signature(self):
     out = []
-    for path in (faces.faces_path(), store.agents_dir()):
+    for path in (faces.faces_path(), faces.old_path(), store.agents_dir()):
       try:
         out.append(os.stat(path).st_mtime_ns)
       except OSError:
@@ -708,22 +723,15 @@ class Picker(object):
     return out
 
   def refresh(self):
-    """Read the list and the faces again. What an agent has run in and has no face yet gets one,
-    so that a card never shows a glyph the repo would not get."""
-    self.entries = facelist.ran()
-    facelist.settle(self.entries)
-    try:
-      faces.adopt([(e.ref, e.pin) for e in self.entries if not (
-        e.ref[0] == "dir" and faces.Book().grouped(e.ref[1]))])
-    except OSError:
-      pass
+    """Read the list and the faces again. Looking saves nothing."""
     self._sig = self._signature()
+    self.entries = facelist.ran()
     self.remodel()
 
   def remodel(self):
     known, old = {e.ref for e in self.entries}, self.model.refs if self.model else ()
-    self.model = Model(self.entries + [e for e in self.rest if e.ref not in known], faces.Book(), self.tier,
-                       self.clock(), self.state.hidden)
+    self.model = Model(self.entries + [e for e in self.rest if e.ref not in known],
+                       faces.Book(folders=facelist.loose(self.entries)), self.tier, self.clock(), self.state.hidden)
     self.state = normalize(self.state, self.model, old)
 
   def poll(self):
@@ -739,8 +747,10 @@ class Picker(object):
 
   def set_tier(self, tier):
     if tier != self.tier:
-      self.tier = tier
+      self.tier, glyph = tier, (self.state.pick or {}).get("species")
       self.remodel()
+      if glyph and "species" not in (self.state.pick or {}):
+        self.note = "%s is not saved, it cannot show here" % glyph
 
   def view(self, w, h):
     self.model.now = self.clock()
@@ -755,6 +765,8 @@ class Picker(object):
       self.remodel()
     if action is None or action[0] in ("quit", "redraw"):
       return action and action[0]
+    if action[0] in SAVES:
+      facelist.settle(self.entries)
     try:
       getattr(self, "do_" + action[0])(*action[1:])
     except OSError:
@@ -781,20 +793,36 @@ class Picker(object):
     self._saved("new repos get %s glyphs" % name)
 
   def do_deal(self):
-    model = self.model
+    model, deals = self.model, self.model.deals()
     what = "glyph" if model.nerd else "letter"
-    new, same = faces.plan_deal(model.deals(), model.key)
-    if not new:
-      self.note = "nothing to deal: every one would keep its %s" % what
+    plan = faces.plan_deal(deals, model.key, model.book.data)
+    if not plan:
+      self.note = "nothing to deal: every one would keep its %s" % what if deals else "nothing to deal yet"
       return
+    here = sum(1 for ref, _ in deals if ref in plan)
+    lines = ["%d of the %d %ss on this list change%s" % (here, len(deals), what, "s" if here == 1 else "")]
+    if len(plan) > here:
+      lines.append("and %d not on it: hidden, grouped or gone" % (len(plan) - here))
     self._ask("deal", "Deal the %s to all again?" % (model.book.set + " set" if model.nerd else "letters"),
-              ["%s another %s" % (_count(new, "repo or folder gets") if new == 1 else "%d repos and folders get" % new,
-                                  what)] + (["%d keep the one they have" % same] if same else [])
-              + ["The %ss they have now are not kept." % what], ("deal_now", model.key))
+              lines + ["u undoes it"], ("deal_now", model.key, plan))
 
-  def do_deal_now(self, key):
-    faces.deal(self.model.deals(), key)
-    self._saved("dealt")
+  def do_deal_now(self, key, plan):
+    if faces.deal(self.model.deals(), key, plan):
+      self._saved("dealt, u undoes it")
+    else:  # something has changed since the question: ask again, with the new numbers
+      self.refresh()
+      self.do_deal()
+
+  def do_undo(self):
+    key, back, since = self.model.book.undo
+    what = "glyph" if key == "species" else "letter"
+    self._ask("undo", "Undo the last deal of %ss?" % what,
+              ["%d get%s the %s back from before" % (len(back), "s" if len(back) == 1 else "", what)]
+              + (["%d changed since and stay%s" % (since, "s" if since == 1 else "")] if since else []), ("undo_now",))
+
+  def do_undo_now(self):
+    faces.undo()
+    self._saved("the deal is undone")
 
   def do_hide(self, path, on):
     faces.hide(path, on)
@@ -815,7 +843,7 @@ class Picker(object):
     self._saved("%s is in the other group" % tilde(path))
 
   def do_ungroup(self, path):
-    faces.ungroup(path)
+    faces.ungroup(path, [e.ref[1] for e in self.model.grouped])
     if len(self.model.book.others) == 1:
       back = next((e.ref for e in self.model.grouped if faces._under(e.ref[1], path)), None)
       self.state = self.state._replace(sel=back, open=False, pick=None)

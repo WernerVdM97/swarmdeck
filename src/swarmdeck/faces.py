@@ -1,18 +1,23 @@
 """One face per repo: a species on the Nerd tier, a Greek letter on the plain tier.
 
-Both are assigned the first time a repo is seen and kept in <state root>/faces.json, so a repo
-only changes face when the user says so (ui/picker.py). A folder outside any git repo gets a face
-no repo holds (`pick`), kept on the agent's record (see home.py); one saved here, for the folder
-or for the "other" group that covers it, wins over that. `of` gives an agent's face to every
-surface. Reads and writes happen under a lock so concurrent hooks cannot hand the same face to
-two repos. Nothing that draws a face raises on a state root that cannot be written: the face is
-picked in memory and simply not saved.
+Both are assigned the first time a repo is seen and kept in <state root>/faces2.json, so a repo
+only changes face when the user says so (ui/picker.py). A folder outside any git repo gets one at
+its first agent (`give`, see home.py), or shares that of the "other" group when that covers it.
+`of` gives an agent's face to every surface. Reads and writes happen under a lock so concurrent
+hooks cannot hand the same face to two repos. Nothing that draws a face raises on a state root
+that cannot be written: the face is picked in memory and simply not saved.
 
-faces.json: `species` and `greek` ({repo: face}), `set` (the glyph set for new repos; a file
-without it is from before the sets), `dirs` ({folder: {"species", "greek"}}), `other` (the group:
-{"dirs": [folder], "species", "greek"}) and `hidden` ([folder], left out of the picker). A name
-or a section this version does not know stays in the file.
+faces2.json: `species` and `greek` ({repo: face}), `set` (the glyph set for new repos; missing
+until the folders of a faces.json are carried over, see `settle`), `dirs` ({folder: {"species",
+"greek"}}), `other` (the group: {"dirs": [folder], "species", "greek"}), `hidden` ([folder], left
+out of the picker) and `undo` (what the last deal changed). What this version does not know stays
+in the file as it is; a repo with a glyph from a later version is drawn with a stand-in.
+
+faces.json is the file from before the glyph sets, and only read. A process of that time that
+still runs rewrites it, without what it does not know, so nothing new may be in it. Repos that
+are only there have the face it says.
 """
+import copy
 import fcntl
 import json
 import os
@@ -36,36 +41,54 @@ _VALID = {"species": _SPECIES, "greek": glyphs.GREEK}
 
 
 def faces_path():
+  return os.path.join(store.state_root(), "faces2.json")
+
+
+def old_path():
   return os.path.join(store.state_root(), "faces.json")
 
 
 def _dict(v):
-  return dict(v) if isinstance(v, dict) else {}
+  return v if isinstance(v, dict) else {}
 
 
 def _paths(v):
   return [p for p in v if isinstance(p, str) and os.path.isabs(p)] if isinstance(v, list) else []
 
 
-def _load():
-  """(faces, unusable): unusable is True when the file exists but is not a JSON object."""
-  unusable = False
+def _ok(key, v):
+  return isinstance(v, str) and v in _VALID[key]
+
+
+def _object(path):
+  """(the JSON object in a file or None, whether the file is there but holds none)."""
   try:
-    with open(faces_path(), "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
       data = json.load(f)
-    unusable = not isinstance(data, dict)
   except (ValueError, RecursionError):
-    data, unusable = None, True
+    return None, True
   except OSError:
-    data = None
-  out = data if isinstance(data, dict) else {"set": DEFAULT_SET}
+    return None, False
+  return (data, False) if isinstance(data, dict) else (None, True)
+
+
+def _load():
+  """(faces, lossy): lossy is True when the file holds something that a write cannot keep."""
+  data, lossy = _object(faces_path())
+  old = _object(old_path())[0]
+  if data is None:
+    data = {"set": DEFAULT_SET} if old is None or lossy else {}
+  for name, kind in (("species", dict), ("greek", dict), ("dirs", dict), ("other", dict), ("hidden", list)):
+    if not isinstance(data.setdefault(name, kind()), kind):
+      data[name], lossy = kind(), True
+  if not isinstance(data["other"].get("dirs", []), list):
+    del data["other"]["dirs"]
+    lossy = True
   for key in KEYS:
-    out[key] = {r: v for r, v in _dict(out.get(key)).items() if isinstance(v, str)}
-  out["dirs"] = {p: dict(v) for p, v in _dict(out.get("dirs")).items() if os.path.isabs(p) and isinstance(v, dict)}
-  out["other"] = _dict(out.get("other"))
-  out["other"]["dirs"] = _paths(out["other"].get("dirs"))
-  out["hidden"] = _paths(out.get("hidden"))
-  return out, unusable
+    for repo, v in _dict(_dict(old).get(key)).items():
+      if _ok(key, v):
+        data[key].setdefault(repo, v)
+  return data, lossy
 
 
 def _read():
@@ -83,7 +106,7 @@ def _ensure_root():
 
 
 def _keep_bad_copy():
-  """Save an unusable faces.json as faces.json.bad before it is rewritten."""
+  """Save the file as it is before a write that loses something in it."""
   with open(faces_path(), "rb") as src:
     raw = src.read()
   fd = os.open(faces_path() + ".bad", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -92,9 +115,7 @@ def _keep_bad_copy():
 
 
 def _write(data):
-  data = {k: v for k, v in data.items() if v or k in KEYS}
-  if not _dict(data.get("other")).get("dirs"):
-    data.pop("other", None)
+  data = {k: v for k, v in data.items() if v or k not in ("dirs", "other", "hidden")}
   root = _ensure_root()
   fd, tmp = tempfile.mkstemp(dir=root, prefix=".faces", suffix=".tmp")
   try:
@@ -125,12 +146,12 @@ def _locked():
 def _changing():
   """The faces, to change in place; saved afterwards when they did. Raises OSError."""
   with _locked():
-    data, unusable = _load()
+    data, lossy = _load()
     before = json.dumps(data, sort_keys=True)
     yield data
     if json.dumps(data, sort_keys=True) == before:
       return
-    if unusable:
+    if lossy:
       _keep_bad_copy()
     _write(data)
 
@@ -139,19 +160,38 @@ def _changing():
 
 def _known(face):
   """The parts of a saved face that this version can draw."""
-  return {k: v for k, v in face.items() if k in KEYS and isinstance(v, str) and v in _VALID[k]}
+  return {k: v for k, v in _dict(face).items() if k in KEYS and _ok(k, v)}
+
+
+def _roots(data):
+  """The folders the "other" group covers."""
+  return _paths(data["other"].get("dirs"))
+
+
+def _raw(data, ref):
+  """What is saved for ref, known or not; None for a part whose value cannot even hold one."""
+  kind, name = ref
+  if kind == "repo":
+    return {key: data[key][name] for key in KEYS if name in data[key]}
+  face = data["dirs"].get(name, {}) if kind == "dir" else data["other"]
+  return {k: face[k] for k in KEYS if k in face} if isinstance(face, dict) else dict.fromkeys(KEYS)
+
+
+def _unknown(data, ref, key):
+  """Whether a later version gave ref a face that this one does not know."""
+  raw = _raw(data, ref)
+  return key in raw and not _ok(key, raw[key])
 
 
 def _saved(data):
-  """{ref: {"species", "greek"}} for everything with a face of its own; a part it lacks is left out."""
-  out = {}
-  for key in KEYS:
-    for repo, v in data[key].items():
-      if v in _VALID[key]:
-        out.setdefault(("repo", repo), {})[key] = v
-  out.update((("dir", path), _known(face)) for path, face in data["dirs"].items())
-  if data["other"]["dirs"]:
-    out[OTHER] = _known(data["other"])
+  """{ref: {"species", "greek"}} for everything with a face of its own; a part it lacks is left out.
+  A part this version does not know is a stand-in: free, and the same one every time."""
+  refs = [("repo", repo) for repo in {**data["species"], **data["greek"]}]
+  refs += [("dir", path) for path in data["dirs"] if os.path.isabs(path)] + ([OTHER] if _roots(data) else [])
+  out = {ref: _known(_raw(data, ref)) for ref in refs}
+  for ref, key in sorted((ref, key) for ref in refs for key in KEYS if _unknown(data, ref, key)):
+    used = {face[key] for face in out.values() if key in face}
+    out[ref][key] = _free(_POOL if key == "species" else glyphs.GREEK, used, _crc(ref[1]))
   return out
 
 
@@ -161,11 +201,15 @@ def _taken(data, key):
 
 def _put(data, ref, face):
   kind, name = ref
+  if not face:
+    return
   if kind == "repo":
     for key, v in face.items():
       data[key][name] = v
-  else:
-    (data["dirs"].setdefault(name, {}) if kind == "dir" else data["other"]).update(face)
+    return
+  if kind == "dir" and not isinstance(data["dirs"].get(name), dict):
+    data["dirs"][name] = {}
+  (data["dirs"][name] if kind == "dir" else data["other"]).update(face)
 
 
 # ---------- dealing ----------
@@ -212,31 +256,23 @@ def _dealt(data, key, name, taken):
 
 def _fill(data, repo):
   """Give repo whatever faces it lacks; True when something was added."""
-  lacks = [key for key in KEYS if data[key].get(repo) not in _VALID[key]]
+  lacks = [key for key in KEYS if repo not in data[key]]
   for key in lacks:
     data[key][repo] = _dealt(data, key, repo, _taken(data, key))
   return bool(lacks)
 
 
-def _assign(repo):
-  with _changing() as data:
-    _fill(data, repo)
-  return data
-
-
 def _lookup(repo, persist=True):
+  """{"species", "greek"} of a repo."""
   data = _read()
-  if all(data[key].get(repo) in _VALID[key] for key in KEYS):
-    return data
-  if not persist:
-    _fill(data, repo)
-    return data
-  try:
-    return _assign(repo)
-  except OSError:
-    data = _read()
-    _fill(data, repo)
-    return data
+  if _fill(data, repo) and persist:
+    try:
+      with _changing() as data:
+        _fill(data, repo)
+    except OSError:
+      data = _read()
+      _fill(data, repo)
+  return _saved(data)[("repo", repo)]
 
 
 def species(repo):
@@ -247,7 +283,7 @@ def species(repo):
   """
   if not repo:
     return _POOL[0]
-  return _lookup(repo)["species"][repo]
+  return _lookup(repo)["species"]
 
 
 def greek(repo, persist=True):
@@ -255,7 +291,7 @@ def greek(repo, persist=True):
   would be given, but nothing is saved."""
   if not repo:
     return NO_REPO_LETTER
-  return _lookup(repo, persist)["greek"][repo]
+  return _lookup(repo, persist)["greek"]
 
 
 def _tier(tier):
@@ -288,8 +324,9 @@ def _crc(key):
   return zlib.crc32(str(key).encode("utf-8", "surrogatepass"))
 
 
-def _pick(data, key):
-  n, used = _crc(key), {k: set(_taken(data, k)) for k in KEYS}
+def _pick(data, key, held=()):
+  """held: faces in use that are not saved."""
+  n, used = _crc(key), {k: set(_taken(data, k)) | {face[k] for face in map(_known, held) if k in face} for k in KEYS}
   pools = _pools(data)
   if _chosen(data) == DEFAULT_SET:
     pools = [list(glyphs.ORIGINAL)] + pools  # what a folder got before the sets
@@ -309,18 +346,41 @@ def _under(path, root):
 
 def _covering(data, path):
   """The ref that gives a folder outside git its face, or None when nothing saved does."""
-  if any(_under(path, root) for root in data["other"]["dirs"]):
+  if any(_under(path, root) for root in _roots(data)):
     return OTHER
   return ("dir", path) if path in data["dirs"] else None
 
 
-def folder(path, pin=None, data=None):
-  """The face of a folder outside git: the saved one, then `pin` (what an agent there has on its
-  record), then a pick."""
-  data = _read() if data is None else data
+def _has(data, path, pin=None):
+  """What a folder outside git has for a face, maybe only a part or nothing: the saved one, then
+  `pin` (what an agent there has on its record)."""
   ref = _covering(data, path)
-  got = dict(_known(_dict(pin)), **(_saved(data)[ref] if ref else {}))
-  return got if len(got) == len(KEYS) else dict(_pick(data, path), **got)
+  return dict(_known(pin), **(_saved(data).get(ref, {}) if ref else {}))
+
+
+def folder(path, pin=None, data=None, held=()):
+  """The face of a folder outside git: what it has, else a pick."""
+  data = _read() if data is None else data
+  got = _has(data, path, pin)
+  return got if len(got) == len(KEYS) else dict(_pick(data, path, held), **got)
+
+
+def give(path, pin=None, held=(), keep=True):
+  """The face for a folder outside git that an agent starts in, saved so that no other gets it.
+  held: those on the records of the agents there are. keep: False for a folder that is not worth
+  remembering. Never raises OSError."""
+  def given(data):
+    face = folder(path, pin, data, held)
+    if keep and _covering(data, path) != OTHER:
+      _put(data, ("dir", path), {k: v for k, v in face.items() if k not in _raw(data, ("dir", path))})
+    return face
+  if keep:
+    try:
+      with _changing() as data:
+        return given(data)
+    except OSError:
+      pass
+  return given(_read())
 
 
 def drawn(picked, tier):
@@ -361,18 +421,25 @@ def of(rec, tier):
 # ---------- what the picker does; everything that saves may raise OSError ----------
 
 class Book(object):
-  """faces.json as it is now."""
+  """The faces as they are now. folders: see `settle`; they show what they will keep."""
 
-  def __init__(self, data=None):
+  def __init__(self, data=None, folders=()):
     data = _read() if data is None else data
+    if folders:
+      _settle(data, folders)
     self.data = data
     self.saved = _saved(data)
     self.set = _chosen(data)
-    self.hidden = set(data["hidden"])
-    self.others = sorted(data["other"]["dirs"])
+    self.hidden = set(_paths(data["hidden"]))
+    self.others = sorted(_roots(data))
+    self.undo = _undo(data)
 
   def grouped(self, path):
     return _covering(self.data, path) == OTHER
+
+  def has(self, ref, pin=None):
+    """The face ref has: {} for none yet, or only a part."""
+    return _has(self.data, ref[1], pin) if ref[0] == "dir" else dict(self.saved.get(ref, {}))
 
   def auto(self, ref, key, name):
     """What dealing would give ref now if it had nothing."""
@@ -383,43 +450,36 @@ class Book(object):
     return not set(_taken(self.data, key)).issuperset(_POOL if key == "species" else glyphs.GREEK)
 
 
-def from_before_the_sets():
-  """Whether faces.json was written by a version that knew the first eight only."""
+def unsettled():
+  """Whether the folders of a faces.json from before the sets are still to be carried over."""
   return "set" not in _read()
 
 
-def settle(folders):
-  """Bring a faces.json from before the sets up to date without changing any face. folders:
-  [(path, pin)] outside git where agents have run. They keep what an agent there has on its
-  record, else what the old rule gave them: it ran out of free ones at eight, the new one does
-  not."""
-  with _changing() as data:
-    if "set" in data:
-      return
-    data["set"] = DEFAULT_SET
-    used = set(data["species"].values())
-    if used.issuperset(glyphs.ORIGINAL):
-      for path, pin in folders:
-        data["dirs"].setdefault(path, _known(_dict(pin)) or {"species": _free(glyphs.ORIGINAL, used, _crc(path))})
-
-
-def adopt(refs):
-  """Save a face for each of refs that has none, in order. refs: [(ref, pin)], where pin is what an
-  agent there has on its record."""
-  book = Book()
-  if all(len(book.saved.get(ref, ())) == len(KEYS) for ref, _ in refs):
+def _settle(data, folders):
+  if "set" in data:
     return
+  data["set"] = DEFAULT_SET
+  used = {key: {v for v in data[key].values() if _ok(key, v)} for key in KEYS}
+  for path, pin in folders:
+    if path not in data["dirs"]:
+      n = _crc(path)
+      data["dirs"][path] = dict({"species": _free(glyphs.ORIGINAL, used["species"], n),
+                                 "greek": _free(glyphs.GREEK, used["greek"], n)}, **_known(pin))
+
+
+def settle(folders):
+  """Carry the folders outside git over from before the sets, once, without changing any face.
+  folders: [(path, pin)] where agents have run. They keep what an agent there has on its record,
+  else what the old rule gave them; it never saved that, and did not mind repeats."""
   with _changing() as data:
-    for ref, pin in refs:
-      if ref[0] == "repo":
-        _fill(data, ref[1])
-      elif len(_known(data["dirs"].get(ref[1], {}))) < len(KEYS):
-        _put(data, ref, folder(ref[1], pin, data))
+    _settle(data, folders)
 
 
 def choose(ref, picked):
   """The user's own pick, in use elsewhere or not. picked: {"species", "greek"} or one of them."""
   with _changing() as data:
+    if any(_unknown(data, ref, key) for key in _known(picked)):
+      _keep_bad_copy()
     _put(data, ref, _known(picked))
 
 
@@ -431,60 +491,108 @@ def choose_set(name):
     data["set"] = name
 
 
-def _redealt(data, refs, key):
-  """{ref: face} for refs, the important ones first, as if dealt again. As many as the chosen set
-  has room for get one from it; whoever already holds a fitting one that is still free keeps it."""
-  saved = _saved(data)
+def _redealt(data, now, key):
+  """{ref: face} for the refs in now ({ref: face}, the important ones first) as if dealt again. As
+  many as the chosen set has room for get one from it; whoever already holds a fitting one that is
+  still free keeps it."""
   pools = _pools(data) if key == "species" else [list(glyphs.GREEK)]
   room, out, used = len(pools[0]), {}, set()
-  for i, ref in enumerate(refs):
-    v = saved.get(ref, {}).get(key)
-    if v and v not in used and (v in pools[0]) == (i < room):
+  for i, (ref, v) in enumerate(now.items()):
+    if v not in used and (v in pools[0]) == (i < room):
       out[ref] = v
       used.add(v)
-  for ref in refs:
+  for ref in now:
     if ref not in out:
-      name = os.path.basename(ref[1]) or ref[0]
-      out[ref] = _dealt(data, key, name, list(out.values()))
+      out[ref] = _dealt(data, key, os.path.basename(ref[1]) or ref[0], list(out.values()))
   return out
 
 
-def _everyone(data, refs):
-  return list(refs) + sorted(r for r in _saved(data) if r not in refs)
-
-
-def plan_deal(refs, key):
-  """(how many faces a deal changes, how many stay) without doing it."""
-  data = _read()
-  new, saved = _redealt(data, _everyone(data, refs), key), _saved(data)
-  changes = sum(1 for ref, v in new.items() if saved.get(ref, {}).get(key) != v)
-  return changes, len(new) - changes
-
-
-def deal(refs, key):
-  """Deal faces again, to refs first (in order of importance) and then to everything else saved."""
-  with _changing() as data:
-    for ref, v in _redealt(data, _everyone(data, refs), key).items():
+def _deal(data, first, key):
+  """Deal in data; {ref: (face before, after)} for each that draws another one now."""
+  saved = _saved(data)
+  now = {ref: dict(face, **saved.get(ref, {})).get(key) for ref, face in first}
+  now.update((ref, face.get(key)) for ref, face in sorted(saved.items()) if ref not in now)
+  dealt = _redealt(data, {ref: v for ref, v in now.items() if v and not _unknown(data, ref, key)}, key)
+  for ref, v in dealt.items():
+    if v != now[ref]:
       _put(data, ref, {key: v})
+  after = _saved(data)
+  return {ref: (v, after[ref][key]) for ref, v in now.items() if v and after.get(ref, {}).get(key, v) != v}
+
+
+def plan_deal(first, key, data=None):
+  """What `deal` would change: {ref: (face before, after)}."""
+  return _deal(copy.deepcopy(_read() if data is None else data), first, key)
+
+
+def deal(first, key, plan=None):
+  """Deal the faces of a kind again, to `first` ([(ref, face it has)], in order of importance) and
+  then to everything else that has one. What a later version gave stays. False, and nothing
+  done, when that is no longer what `plan` says."""
+  with _changing() as data:
+    changes = plan_deal(first, key, data)
+    if plan is not None and changes != plan:
+      return False
+    _deal(data, first, key)
+    data["undo"] = {"key": key, "faces": [[*ref, *change] for ref, change in changes.items()
+                                          if not _unknown(data, ref, key)]}
+  return True
+
+
+def _undo(data):
+  """(key, {ref: the face to give back}, how many have another one since) of the last deal, or None."""
+  undo = _dict(data.get("undo"))
+  key, entries = undo.get("key"), undo.get("faces")
+  if key not in KEYS or not isinstance(entries, list):
+    return None
+  back, since = {}, 0
+  for e in entries:
+    if not (isinstance(e, list) and len(e) == 4 and all(isinstance(v, str) for v in e) and _ok(key, e[2])
+            and e[0] in ("repo", "dir", "other")):
+      return None
+    if _raw(data, (e[0], e[1])).get(key) == e[3]:
+      back[(e[0], e[1])] = e[2]
+    else:
+      since += 1
+  return (key, back, since) if back else None
+
+
+def undo():
+  """Give back what the last deal took, except where a face has been chosen since."""
+  with _changing() as data:
+    found = _undo(data)
+    data.pop("undo", None)
+    if found:
+      for ref, v in found[1].items():
+        _put(data, ref, {found[0]: v})
 
 
 def hide(path, on=True):
   """Leave a folder out of the picker, or bring it back. Its agents keep their face."""
   with _changing() as data:
-    data["hidden"] = sorted(set(data["hidden"]) - {path} | ({path} if on else set()))
+    data["hidden"] = [p for p in data["hidden"] if p != path] + ([path] if on else [])
 
 
 def group(path):
   """Put a folder and everything outside git below it into the "other" group."""
   with _changing() as data:
-    other = data["other"]
-    if len(_saved(data).get(OTHER, ())) < len(KEYS):
-      other.update(dict(_pick(data, OTHER[0]), **_known(other)))
-    if _covering(data, path) != OTHER:
-      other["dirs"] = sorted([p for p in other["dirs"] if not _under(p, path)] + [path])
+    other, got = data["other"], _pick(data, OTHER[0])
+    for key in KEYS:
+      other.setdefault(key, got[key])
+    if not any(_under(path, root) for root in _roots(data)):
+      other["dirs"] = [p for p in other.get("dirs", []) if not (isinstance(p, str) and _under(p, path))] + [path]
 
 
-def ungroup(path):
-  """Take a folder out of the group again; what is below it gets its own faces back."""
+def ungroup(path, folders=()):
+  """Take a folder out of the group again. It and what is below it get their own faces back, and
+  those of `folders` that had none get one."""
   with _changing() as data:
-    data["other"]["dirs"] = [p for p in data["other"]["dirs"] if p != path]
+    other = data["other"]
+    other["dirs"] = [p for p in other.get("dirs", []) if p != path]
+    if not other["dirs"]:
+      for key in ("dirs",) + KEYS:
+        other.pop(key, None)
+    for home in folders:
+      if _under(home, path) and _covering(data, home) != OTHER:
+        got = folder(home, None, data)
+        _put(data, ("dir", home), {k: v for k, v in got.items() if k not in _raw(data, ("dir", home))})

@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import facelist, faces, gitinfo, harness, store
+from swarmdeck import facelist, faces, gitinfo, harness, home, store
 
 NOWHERE = facelist._nowhere
 
@@ -182,7 +182,7 @@ class PlaceTest(ListCase):
 class SettleTest(ListCase):
   def test_the_folders_of_an_old_file_keep_their_face(self):
     os.makedirs(store.state_root())
-    with open(faces.faces_path(), "w") as f:
+    with open(faces.old_path(), "w") as f:
       f.write('{"species": {%s}, "greek": {}}' % ", ".join(
         '"r%d": "%s"' % (i, n) for i, n in enumerate(faces.glyphs.ORIGINAL)))
     notes = self.folder("notes")
@@ -190,11 +190,33 @@ class SettleTest(ListCase):
     facelist.settle()
     want = faces.glyphs.ORIGINAL[faces._crc(notes) % 8]
     self.assertEqual(faces.folder(notes)["species"], want)
-    facelist.settle()
+    with mock.patch.object(facelist, "ran", side_effect=AssertionError):
+      facelist.settle()
 
   def test_it_does_nothing_for_a_new_file(self):
     with mock.patch.object(facelist, "ran", side_effect=AssertionError):
       facelist.settle()
+
+  def test_agents_in_two_folders_never_get_the_same_face(self):
+    homes = [self.folder("n%d" % i) for i in range(12)]
+    got = [home.pin({"id": "s%d" % i, "state": "idle", "cwd": d})["face"] for i, d in enumerate(homes)]
+    self.assertEqual(len({f["species"] for f in got}), 12)
+    self.assertEqual(faces.Book().saved[("dir", homes[3])], got[3])
+
+  def test_a_repo_has_one_from_its_first_agent_on(self):
+    got = home.pin({"id": "s", "state": "idle", "cwd": self.repo("code", "pear")})
+    self.assertEqual(got["face"], {"repo": "pear"})
+    self.assertEqual(set(faces.Book().saved[("repo", "pear")]), {"species", "greek"})
+
+  def test_nor_in_temporary_ones_which_are_not_remembered(self):
+    with mock.patch.object(facelist, "_nowhere", return_value=(self.home + "/",)):
+      for i in range(12):
+        r = home.pin({"id": "s%d" % i, "state": "idle", "ts": 1, "state_since": 1, "source": "fake",
+                      "cwd": self.folder("n%d" % i)})
+        store.save(r)
+    got = [r["face"]["species"] for r in store.load_all()]
+    self.assertEqual((len(got), len(set(got))), (12, 12))
+    self.assertEqual([ref for ref in faces.Book().saved if ref[0] == "dir"], [])
 
 
 if __name__ == "__main__":

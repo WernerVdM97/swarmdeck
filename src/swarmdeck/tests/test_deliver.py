@@ -201,7 +201,7 @@ class Base(unittest.TestCase):
     return store.load(SID)
 
   def text(self, st="waiting"):
-    face = faces.pick(HOME)["greek"]
+    face = faces.folder(HOME)["greek"]
     a = alert.Alert(SID, st, REPO, None, self.pane, 0.0, None, {})
     return alert.message(a, face)
 

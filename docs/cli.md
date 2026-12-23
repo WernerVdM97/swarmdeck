@@ -46,9 +46,9 @@ Background sessions that have exited are a group of their own at the end of the 
 
 ## Faces
 
-`swd faces`, `f` in the dashboard or a click on its faces chip shows a card for every repo and folder your agents have run in, the newest first, with the glyph it has in the tabs. A glyph has the colour of the agent that is there now, else of the last one. Repos beside them where no agent has run come last, dimmed and with a question mark; you can give those a glyph in advance. Two cards with the same glyph name each other.
+`swd faces`, `f` in the dashboard or a click on its faces chip shows a card for every repo and folder your agents have run in, the newest first, with the glyph it has in the tabs. A glyph has the colour of the agent that is there now, else of the last one. A question mark means no glyph yet: the next agent there gets one, or you choose it. Repos beside them where no agent has run come last, dimmed; you can give those a glyph in advance. Looking changes nothing. Two cards with the same glyph name each other.
 
-Open a card with Enter or a click to see all the glyph sets, with the dashboard row and the tmux tab as they would look. Nothing is saved until Enter or a click on save; Esc changes nothing. A glyph that is in use elsewhere can be had, after a warning that names the other repo. On a narrow or plain terminal the picker shows the Greek letters instead.
+Open a card with Enter or a click to see all the glyph sets, with the dashboard row and the tmux tab as they would look. Nothing is saved until Enter or a click on save, and then only what you changed; Esc changes nothing. A glyph that is in use elsewhere can be had, after a warning that names the other repo. On a narrow or plain terminal the picker shows the Greek letters instead.
 
 | Key | On the cards | On an opened card |
 | --- | --- | --- |
@@ -57,6 +57,7 @@ Open a card with Enter or a click to see all the glyph sets, with the dashboard 
 | Enter | open | save |
 | Tab | the set for new repos | from the glyph to the Greek letter and back |
 | `D` | deal the chosen set to every repo and folder again (asks) | |
+| `u` | undo the last deal (asks) | |
 | `0` | | a free one |
 | `x` | hide a folder outside git, or bring it back | the same |
 | `o`, `O` | put the folder, or the one around it, in the other group (asks) | the same |
@@ -66,7 +67,7 @@ Open a card with Enter or a click to see all the glyph sets, with the dashboard 
 
 Everything on the screen can be clicked: cards, glyphs, sets, the keys at the bottom, the tiles and the scrollbar.
 
-- No two repos get the same glyph while there is a free one, in the chosen set first and then in the others. Repos that shared one before this version keep it until you deal again. Dealing leaves those alone that already have a glyph of the set for themselves.
+- No two repos get the same glyph while there is a free one, in the chosen set first and then in the others. Repos that shared one before this version keep it until you deal again. Dealing leaves those alone that already have a glyph of the set for themselves. The question says how many change, and how many of them are not on the list (hidden, in the group or gone). `u` gives everything back that you have not changed since, also later on.
 - The other group is for folders outside git that need no glyph of their own: they share one, and so does everything below them. Taken out, a folder has its own again. Repos are never grouped or hidden.
 - On the plain tier `D` deals the Greek letters. There are ten, so with more repos some repeat.
 

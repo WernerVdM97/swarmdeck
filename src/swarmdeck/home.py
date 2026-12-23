@@ -2,8 +2,9 @@
 
 Set at the agent's first event and never moved by a `cd`, a resume or a compaction. On the
 record: `home`, the folder, and `face`, which is {"repo": name} for that repo's face or the
-faces picked for a folder outside git ({"species", "greek"}), so later allocations cannot
-change it; only a face the user gives the repo or the folder does (faces.py). An agent that has not said where it runs gets a pick until its first cwd.
+faces of a folder outside git ({"species", "greek"}), so later allocations cannot change it; only
+a face the user gives the repo or the folder does (faces.py). An agent that has not said where it
+runs gets a pick until its first cwd.
 """
 import os
 
@@ -33,14 +34,16 @@ def pin(rec, launch=None, first=None):
 
 
 def _face(home):
-  from . import gitinfo
+  from . import facelist, faces, gitinfo
+  facelist.settle()
   repo = gitinfo.repo_name(home)
   if repo:
+    faces.species(repo)  # saves one on first sight, also for an agent that nothing draws
     return {"repo": repo}
-  from . import facelist, faces
-  facelist.settle()
+  records = store.load_all()
+  held = [r["face"] for r in records if isinstance(r.get("face"), dict)]
   # an agent already there: its face may have gone to a repo since
-  return faces.folder(home, folder_pin(home, store.load_all()))
+  return faces.give(home, folder_pin(home, records), held, not facelist.passing(home))
 
 
 def folder_pin(home, records):

@@ -47,8 +47,9 @@ Also f in the dashboard, or a click on its faces chip.
   --tier   nerd (glyph sets) or plain (Greek letters); default follows the width
 
 Cards: arrows move, Enter opens one, Tab picks the set for new repos, D deals it to all again
-(asks first), Esc leaves. On a folder outside git x hides it, o puts it in the "other" group
-(asks first) and . shows the hidden ones.
+(asks first), u undoes the last deal (asks first), Esc leaves. On a folder outside git x hides
+it, o puts it in the "other" group (asks first) and . shows the hidden ones. Looking saves nothing;
+what has a question mark gets a glyph from its next agent, or from you.
 
 Opened: arrows pick a glyph, Tab goes to the letter for narrow screens and back, 0 takes a free
 one, Enter saves, Esc changes nothing. Every key on the screen is also a button.

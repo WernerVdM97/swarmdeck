@@ -58,6 +58,11 @@ class PickerCase(ListCase):
     with open(faces.faces_path()) as f:
       return json.load(f)
 
+  def give(self):
+    """Faces for the folders, as their first agents get them. {path: glyph}"""
+    dirs = [self.path("notes"), self.path("papers", "a"), self.path("papers", "b")]
+    return {d: faces.give(d)["species"] for d in dirs}
+
   def picker(self, tier=NERD):
     p = picker.Picker(tier)
     while p.looking and not p.looking.done:
@@ -90,15 +95,58 @@ class CardsTest(PickerCase):
     self.assertEqual(self.names(p), ["orchard", "cellar", "packline", "notes", "a", "b", "fig"])
     self.assertEqual([c.dim for c in p.model.cards], [False] * 6 + [True])
 
-  def test_a_repo_where_no_agent_has_run_has_a_question_mark(self):
+  def test_what_has_no_face_yet_has_a_question_mark(self):
     p = self.picker()
-    self.assertIsNone(p.model.card(("repo", "fig")).face)
-    self.assertNotIn("fig", self.saved()["species"])
-    self.assertTrue(any(" ? " in r for r in self.rows(p)))
-    self.do(p, ("card", ("repo", "fig")), "enter")
-    self.assertEqual(self.saved()["species"]["fig"], p.model.card(("repo", "fig")).face["species"])
-    self.assertFalse(any(" ? " in r for r in self.rows(p)))
+    marks = {}
+    with mock.patch.object(picker, "glyphs", wraps=glyphs):
+      c = p.view(120, 40)
+    for name in ("notes", "fig"):
+      y = next(i for i, r in enumerate(c.g.rows()) if " %s " % name in r and "\u2502" in r)
+      x = c.g.rows()[y].index(name) + len(name) // 2
+      at = next(i for i in range(x - 3, x + 4) if c.g.cell(i, y - 1).ch == "?")
+      marks[name] = c.g.cell(at, y - 1)
+    self.assertNotEqual(marks["notes"], marks["fig"])  # only the one without agents is dimmed
+    self.assertEqual({ref: p.model.card(ref).face for ref in (("dir", self.path("notes")), ("repo", "fig"))},
+                     {("dir", self.path("notes")): {}, ("repo", "fig"): {}})
+
+  def test_a_repo_can_be_given_one_in_advance(self):
+    p = self.do(self.picker(), ("card", ("repo", "fig")), "enter")
+    glyph = p.model.card(("repo", "fig")).face
+    self.assertEqual(glyph, {"species": self.saved()["species"]["fig"]})  # the letter was not chosen
+    self.assertNotIn("fig", self.saved()["greek"])
     self.assertTrue(p.model.card(("repo", "fig")).dim)
+    self.assertTrue(any(G[glyph["species"]] in r for r in self.rows(p)))
+
+  def test_looking_saves_nothing(self):
+    for sets in ({"set": "arcade"}, None):
+      with self.subTest(sets=sets):
+        with open(faces.faces_path()) as f:
+          data = json.load(f)
+        if sets is None:  # only the file from before the sets
+          del data["set"]
+          os.unlink(faces.faces_path())
+          with open(faces.old_path(), "w") as f:
+            json.dump(data, f)
+        before = sorted((n, os.stat(os.path.join(store.state_root(), n)).st_mtime_ns)
+                        for n in os.listdir(store.state_root()))
+        for tier in glyphs.TIERS:
+          p = self.picker(tier)
+          self.do(p, "D", "n", "enter", "right", "tab", "esc")
+          self.do(p, ("card", ("dir", self.path("notes"))), "o", "n", "esc", ".")
+          p.refresh()
+        self.assertEqual(sorted((n, os.stat(os.path.join(store.state_root(), n)).st_mtime_ns)
+                                for n in os.listdir(store.state_root())), before)
+    self.assertTrue(p.model.card(("dir", self.path("notes"))).face)  # what the old version gave it
+
+  def test_a_choice_carries_the_folders_of_the_old_file_over_first(self):
+    data = self.saved()
+    os.unlink(faces.faces_path())
+    with open(faces.old_path(), "w") as f:
+      json.dump({k: data[k] for k in faces.KEYS}, f)
+    p = self.picker()
+    notes = p.model.card(("dir", self.path("notes"))).face
+    self.do(p, "tab")
+    self.assertEqual((self.saved()["dirs"][self.path("notes")], self.saved()["set"]), (notes, "critters"))
 
   def test_the_colour_is_that_of_the_agent(self):
     p = self.picker()
@@ -122,22 +170,12 @@ class CardsTest(PickerCase):
     p.model.book.free = lambda key: False
     self.assertEqual(picker._mark(p.model, card, 20)[1], "fg_mute")
 
-  def test_every_listed_repo_and_folder_has_a_saved_face_of_its_own(self):
-    p = self.picker()
-    s = self.saved()
-    self.assertEqual({r: s["species"][r] for r in ("orchard", "cellar", "packline")},
-                     {"orchard": "owl", "cellar": "owl", "packline": "robot"})
-    self.assertEqual(set(s["dirs"]), {self.path("notes"), self.path("papers", "a"), self.path("papers", "b")})
-    drawn = [c.face["species"] for c in p.model.cards if c.face]
-    self.assertEqual(len(set(drawn)), len(drawn) - 1)
-
   def test_a_state_folder_that_cannot_be_written(self):
     os.chmod(store.state_root(), 0o500)
     self.addCleanup(os.chmod, store.state_root(), 0o700)
     if os.access(store.state_root(), os.W_OK):
       self.skipTest("root ignores directory modes")
     p = self.picker()
-    self.assertTrue(all(c.face for c in p.model.cards if c.entry.ran))
     self.do(p, "enter", "right", "enter")
     self.assertEqual(p.note, "could not save that")
 
@@ -226,8 +264,7 @@ class ChooseTest(PickerCase):
 
   def test_the_keys_of_the_sets(self):
     p = self.do(self.picker(), "enter")
-    s = self.saved()
-    taken = [f["species"] for f in s["dirs"].values()] + list(s["species"].values())
+    taken = self.saved()["species"].values()
     for k, want in (("up", "owl"), ("down", "duck"), ("j", "carrot"), ("j", "comet"), ("end", "station"),
                     ("k", "sprout"), ("home", "apple"), ("h", "apple"), ("l", "cherries"),
                     ("0", next(n for n, _ in glyphs.SETS[0][1] if n not in taken))):
@@ -264,6 +301,44 @@ class ChooseTest(PickerCase):
     self.assertNotIn("anyway", "\n".join(self.rows(p)))
     self.do(p, "tab", "right")
     self.assertIn("anyway", "\n".join(self.rows(p)))
+
+  def test_only_what_the_user_changed_is_saved(self):
+    p = self.do(self.picker(), "enter", "right")
+    faces.choose(("repo", "orchard"), {"greek": glyphs.GREEK[-1]})  # another client meanwhile
+    self.do(p, "enter")
+    s = self.saved()
+    self.assertEqual((s["species"]["orchard"], s["greek"]["orchard"]), ("controller", glyphs.GREEK[-1]))
+    self.do(p, "enter", "tab")
+    faces.choose(("repo", "orchard"), {"species": "cat"})
+    p.refresh()
+    self.assertIn(G["cat"], "".join(self.rows(p)[-20:]))
+    self.publish.reset_mock()
+    self.do(p, "enter")  # nothing was picked
+    self.assertEqual(self.saved()["species"]["orchard"], "cat")
+    self.publish.assert_not_called()
+
+  def test_a_glyph_that_a_narrow_screen_hides_is_not_saved(self):
+    p = self.do(self.picker(), "enter", "right")
+    p.set_tier(PLAIN)
+    self.assertIn("controller is not saved", self.rows(p, 62, 23)[-1])
+    self.do(p, "enter", size=(62, 23))
+    self.assertEqual(self.saved()["species"]["orchard"], "owl")
+    self.publish.assert_not_called()
+    p.set_tier(NERD)
+    self.do(p, "enter", "right", "tab", "end")
+    p.set_tier(PLAIN)
+    self.do(p, "enter", size=(62, 23))  # the letter still shows
+    s = self.saved()
+    self.assertEqual((s["species"]["orchard"], s["greek"]["orchard"]), ("owl", glyphs.GREEK[-1]))
+
+  def test_a_letter_picked_stays_on_a_low_screen(self):
+    p = self.do(self.picker(), "enter")
+    self.assertNotIn(glyphs.GREEK[-1], "".join(self.rows(p, 100, 9)))
+    self.do(p, "tab", "end", "tab", size=(100, 9))
+    for h in (8, 9, 12):
+      text = "".join(self.rows(p, 100, h))
+      self.assertIn(glyphs.GREEK[-1], text, h)
+      self.assertIn("(enter) save", text, h)
 
   def test_every_glyph_shows_at_once(self):
     p = self.do(self.picker(), "enter")
@@ -321,6 +396,7 @@ class SetTest(PickerCase):
     self.assertEqual(self.saved()["species"]["orchard"], "owl")
 
   def test_dealing_asks_first(self):
+    self.give()
     p = self.do(self.picker(), ("set", "harvest"))
     before = self.saved()
     self.do(p, "D")
@@ -336,6 +412,69 @@ class SetTest(PickerCase):
     self.do(p, "D")
     self.assertIsNone(p.state.confirm)
     self.assertIn("nothing to deal", p.note)
+
+  def count(self, p):
+    """How many cards and others the question on the screen speaks of."""
+    lines = " ".join(p.state.confirm.notes)
+    on, of = re.search(r"(\d+) of the (\d+) glyphs on this list", lines).groups()
+    off = re.search(r"and (\d+) not on it", lines)
+    return int(on), int(of), int(off.group(1)) if off else 0
+
+  def test_the_question_counts_exactly_what_changes(self):
+    self.give()
+    faces.group(self.path("papers"))
+    faces.hide(self.path("notes"))
+    faces.choose(("repo", "gone"), {"species": "owl"})
+    with open(faces.faces_path()) as f:
+      data = json.load(f)
+    data["species"]["later"] = "dragon"  # of a later version: not dealt
+    with open(faces.faces_path(), "w") as f:
+      json.dump(data, f)
+    for name in ("arcade", "shapes"):
+      p = self.do(self.picker(), ("set", name))
+      was, cards = faces.Book().saved, {c.ref for c in p.model.cards if c.face}
+      self.do(p, "D")
+      on, of, off = self.count(p)
+      self.assertEqual(of, len(cards))
+      self.do(p, "y")
+      now = faces.Book().saved
+      changed = {ref for ref in now if now[ref]["species"] != was[ref]["species"]}
+      self.assertEqual((on, off), (len(changed & cards), len(changed - cards)), name)
+      self.assertEqual(self.saved()["species"]["later"], "dragon")
+    self.assertGreater(off, 2)
+
+  def test_a_change_after_the_question_asks_again(self):
+    p = self.do(self.picker(), ("set", "harvest"), "D")
+    self.assertEqual(self.count(p), (3, 3, 0))
+    faces.species("fresh")
+    faces.choose(("repo", "cellar"), {"species": "apple"})
+    before = self.saved()
+    self.do(p, "y")
+    self.assertEqual(self.saved(), before)
+    self.assertEqual(self.count(p), (2, 3, 1))  # cellar has one of the set now, fresh has not
+    self.do(p, "y")
+    self.assertIsNone(p.state.confirm)
+    self.assertNotEqual(self.saved(), before)
+
+  def test_a_deal_can_be_undone(self):
+    p = self.do(self.picker(), "u")
+    self.assertIsNone(p.state.confirm)
+    before = self.saved()
+    self.do(p, ("set", "harvest"), "D")
+    self.assertIn("u undoes it", p.state.confirm.notes)
+    self.do(p, "y")
+    self.assertIn("u undoes it", p.note)
+    self.do(p, "right")
+    c = p.view(100, 30)
+    self.assertIn("u undo deal", c.g.rows()[-1])
+    self.do(p, c.hit(c.g.rows()[-1].index("undo deal"), 29))
+    self.assertIn("3 get the glyph back", p.state.confirm.notes[0])
+    self.do(p, "n")
+    self.assertNotEqual(self.saved()["species"], before["species"])
+    p = self.do(self.picker(), "u", "y")  # also later on
+    self.assertEqual(self.saved()["species"], before["species"])
+    self.do(p, "left")
+    self.assertNotIn("undo", self.rows(p)[-1])
 
   def test_the_plain_tier_deals_letters(self):
     before = self.saved()
@@ -377,6 +516,7 @@ class FolderKeysTest(PickerCase):
 
   def test_the_group(self):
     a = ("dir", self.path("papers", "a"))
+    self.give()
     p = self.picker()
     before = faces.folder(a[1])
     self.do(p, ("card", a), "O")
@@ -454,6 +594,17 @@ class DrawTest(PickerCase):
         self.do(p, "esc", size=(w, h))
         self.check(p, w, h, "back at the cards")
 
+  def test_every_key_without_another_button_is_at_the_bottom(self):
+    faces.hide(self.path("notes"))
+    self.do(self.picker(), ("set", "shapes"), "D", "y", ("set", "harvest"))
+    for w, h, tier in SIZES:
+      p = self.picker(tier)
+      for ref in (("repo", "orchard"), ("dir", self.path("a-folder-with-quite-a-long-name-for-a-card"))):
+        p.state = p.state._replace(sel=ref)
+        c = p.view(w, h)
+        keys = {hit[4][1] for hit in c.hits if hit[1] == h - 1 and hit[4][0] == "key"}
+        self.assertLessEqual({"D", ".", "u", "esc"}, keys, (w, h, ref))
+
   def test_the_cursor_is_always_on_the_screen(self):
     for w, h, tier in SIZES:
       p = self.picker(tier)
@@ -521,6 +672,9 @@ class ProgramTest(ListCase):
   """The real program on a pty: `swd faces`, and the dashboard's way in."""
 
   def start(self, *args, **kw):
+    os.makedirs(store.state_root(), exist_ok=True)
+    with open(faces.faces_path(), "w") as f:
+      json.dump({"species": {"orchard": "robot", "cellar": "invader"}, "greek": {}, "set": "arcade"}, f)
     paths = [self.repo("code", n) for n in ("orchard", "cellar")] + [self.folder("notes")]
     self.repo("code", "fig")
     env = {k: os.environ[k] for k in ("HOME", "SWD_STATE_DIR", "SWD_CONFIG")}

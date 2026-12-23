@@ -30,6 +30,11 @@ def _nowhere():
   return tuple({os.path.realpath(r).rstrip("/") + "/" for r in roots})
 
 
+def passing(path):
+  """Whether a folder is one of those, not worth a face of its own."""
+  return (path + "/").startswith(_nowhere())
+
+
 def _seen(records):
   """[(path, last, agent, rec)]: every folder an agent has run in, real and not temporary."""
   out = [(r["home"], state.heard(r)[1], r["id"], r) for r in records
@@ -66,7 +71,8 @@ def ran(records=None):
   for ref, found in groups.items():
     top = max(found, key=_rank)
     out.append(Entry(
-      ref, ref[1] if ref[0] == "repo" else name_of(ref[1]), where[ref], len({s[0] for s in found if os.path.isdir(s[0])}),
+      ref, ref[1] if ref[0] == "repo" else name_of(ref[1]), where[ref],
+      len({s[0] for s in found if os.path.isdir(s[0])}),
       max((s[1] for s in found if s[1]), default=None), top[2], top[3],
       home.folder_pin(ref[1], records) if ref[0] == "dir" else None, True))
   return sorted(out, key=lambda e: (-(e.last or 0), e.name.lower(), e.ref))
@@ -99,10 +105,15 @@ def unused(entries):
   return [out[name] for name in sorted(out, key=lambda n: (n.lower(), n))]
 
 
+def loose(entries):
+  """[(path, pin)] of the folders outside git, for faces.settle."""
+  return [(e.ref[1], e.pin) for e in entries if e.ref[0] == "dir"]
+
+
 def settle(entries=None):
-  """See faces.settle; nothing to do for a faces.json that knows the sets. Never raises."""
+  """See faces.settle; nothing to do once that is done. Never raises."""
   try:
-    if faces.from_before_the_sets():
-      faces.settle([(e.ref[1], e.pin) for e in (ran() if entries is None else entries) if e.ref[0] == "dir"])
+    if faces.unsettled():
+      faces.settle(loose(ran() if entries is None else entries))
   except Exception:
     pass
