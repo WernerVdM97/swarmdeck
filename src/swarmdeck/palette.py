@@ -91,6 +91,14 @@ def source(dashboard=True):
   return ("the current huemax theme", path) if _readable(path) else ("built-in Catppuccin Mocha", None)
 
 
+def lost_own():
+  """The file of swarmdeck's own theme when it is there, cannot be read and so is passed over."""
+  own = huemax_path("apps", "swarmdeck")
+  if os.environ.get("SWD_PALETTE") or _configured() or _readable(own):
+    return None
+  return own if os.path.lexists(os.path.dirname(own)) else None
+
+
 def palette_path():
   """The dashboard's palette file, or None for the built-in palette."""
   return source()[1]

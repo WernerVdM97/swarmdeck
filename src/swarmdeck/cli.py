@@ -851,6 +851,14 @@ def _palette_origin(origin, path):
 def _check_palette():
   from . import palette
   origin, path = palette.source()
+  lost = palette.lost_own()
+  if lost:
+    used = "built-in Catppuccin Mocha"
+    if path and not palette.is_catppuccin():
+      used = "%s: %s (%s)" % (_palette_origin(origin, path), path, palette.mode())
+    name = os.path.basename(os.path.dirname(os.path.realpath(lost)))
+    return ("warn", "%s, cannot be read: %s; in use: %s" % (_palette_origin(palette.OWN, lost), lost, used),
+            "huemax set %s --app swarmdeck writes it again, huemax unset swarmdeck drops it" % name)
   if path and palette.is_catppuccin():
     return ("warn", "not used: %s has Catppuccin's colour names" % path,
             "huemax reads those, make it a theme: " + palette.HUEMAX_DOCS)

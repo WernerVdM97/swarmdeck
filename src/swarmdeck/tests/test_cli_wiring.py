@@ -664,6 +664,40 @@ class DoctorTest(DoctorBase):
       with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
         self.assertEqual(row(), "palette ok SWD_PALETTE: %s (dark)" % path)
 
+  def test_an_own_theme_that_cannot_be_read_is_a_warning(self):
+    self.make_all_ok()
+    state = os.path.join(self.tmp, "xdg")
+    root = os.path.join(state, "huemax")
+    for folder in ("themes/nord", "themes/paper", "apps"):
+      os.makedirs(os.path.join(root, folder))
+    current, paper = os.path.join(root, "themes/nord/palette.env"), os.path.join(root, "themes/paper/palette.env")
+    self.write(current, "mode=dark\n")
+    self.write(paper, "mode=light\n")
+    os.symlink("themes/nord", os.path.join(root, "current"))
+    os.symlink("../themes/paper", os.path.join(root, "apps", "swarmdeck"))
+
+    def check(in_use):
+      code, out, _ = self.doctor()
+      self.assertEqual(code, 0)
+      self.assertEqual(" ".join(self.line(out, "palette").split()),
+                       "palette warn swarmdeck's own huemax theme, paper, cannot be read: "
+                       "%s/apps/swarmdeck/palette.env; in use: %s fix: huemax set paper --app swarmdeck "
+                       "writes it again, huemax unset swarmdeck drops it" % (root, in_use))
+
+    nord = "the current huemax theme, nord: %s/current/palette.env (dark)" % root
+    with mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}):
+      os.chmod(paper, 0)
+      if not os.access(paper, os.R_OK):  # root reads anything
+        check(nord)
+      shutil.rmtree(os.path.dirname(paper))
+      check(nord)
+      os.unlink(os.path.join(root, "current"))
+      check("built-in Catppuccin Mocha")
+      mine = os.path.join(self.tmp, "p.env")
+      self.write(mine, "red=#111111\n")
+      with mock.patch.dict(os.environ, {"SWD_PALETTE": mine}):  # wins, so the own theme is not missed
+        self.assertIn(" ok ", self.line(self.doctor()[1], "palette"))
+
   def test_old_paths_left_over_are_a_warning_not_a_failure(self):
     self.make_all_ok()
     with mock.patch("swarmdeck.migrate.leftovers", return_value=["/h/.local/state/swd"]):
