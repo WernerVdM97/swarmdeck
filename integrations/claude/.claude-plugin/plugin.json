@@ -1,6 +1,6 @@
 {
   "name": "swarmdeck",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Show which Claude Code session needs you next: hooks that feed the swarmdeck dashboard (needs the swd command on PATH).",
   "author": {
     "name": "WernerVdM97"
