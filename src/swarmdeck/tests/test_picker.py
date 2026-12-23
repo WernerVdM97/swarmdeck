@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import facelist, faces, render_tmux, store
+from swarmdeck import facelist, faces, palette, render_tmux, store
 from swarmdeck.ui import app, cells, glyphs, layout, picker
 from swarmdeck.ui.picker import State
 
@@ -685,6 +685,68 @@ class DrawTest(PickerCase):
     before = self.saved()
     self.do(p, ("card", ("repo", "cellar")))
     self.assertEqual((p.state.confirm, p.state.open, self.saved()), (None, False, before))
+
+
+class ThemeTest(PickerCase):
+  """A theme of the dashboard's own: the picker has it, the tab preview the one tmux has."""
+
+  def theme(self, folder, **colours):
+    path = os.path.join(self.home, "xdg", "huemax", *(folder + ("palette.env",)))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+      f.write("".join("%s=%s\n" % kv for kv in colours.items()))
+
+  def setUp(self):
+    super().setUp()
+    p = mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(self.home, "xdg")})
+    p.start()
+    self.addCleanup(p.stop)
+    os.environ.pop("SWD_PALETTE", None)
+
+  def test_without_one_the_ground_is_the_terminals(self):
+    p = self.picker()
+    for keys in ((), ("enter",)):
+      out = cells.to_ansi(self.do(p, *keys).view(100, 30).g)
+      self.assertNotIn("48;2;%d;%d;%dm" % palette.rgb("bg"), out)
+
+  def test_with_one_every_cell_has_its_ground(self):
+    self.theme(("apps", "swarmdeck"), bg="#fffcf0", fg="#101010")
+    out = cells.to_ansi(self.picker().view(100, 30).g)
+    self.assertIn("48;2;255;252;240", out)
+    codes = re.sub(r"[34]8;2;\d+;\d+;\d+", "", " ".join(re.findall(r"\x1b\[([\d;]*)m", out)))
+    self.assertNotRegex(codes, r"\b[34]9\b")  # the terminal's own
+
+  def test_the_tab_preview_has_the_theme_of_tmux(self):
+    self.theme(("current",), accent="#aa0001", on_accent="#aa0002", surface_1="#aa0003", surface_2="#aa0004",
+               bg_sunk="#aa0005", warn="#aa0006")
+    self.theme(("apps", "swarmdeck"), accent="#0000b1", on_accent="#0000b2", surface_1="#0000b3", surface_2="#0000b4",
+               bg_sunk="#0000b5", warn="#0000b6", bg="#fffcf0", fg="#101010")
+    p = self.picker()
+    g = p.view(100, 30).g
+    y = next(i for i, r in enumerate(g.rows()) if "\u2502" not in r and "orchard" in r)
+    self.assertEqual({g.cell(x, y).bg[:5] for x in range(100)}, {"#aa00"})
+    self.assertIn("48;2;0;0;177", cells.to_ansi(g))  # the cursor's card
+
+  def test_a_new_theme_repaints_the_whole_screen(self):
+    class Term(object):
+      out, waits = [], 0
+
+      def size(self):
+        return 100, 30
+
+      def write(self, text):
+        self.out.append(text)
+
+      def wait(term, timeout):
+        term.waits += 1
+        if term.waits == 3:
+          self.theme(("apps", "swarmdeck"), bg="#fffcf0", fg="#101010")
+        return [("key", "right" if term.waits < 5 else "q")]
+    self.assertEqual(picker.loop(Term(), lambda cols: NERD), "quit")
+    full = [i for i, text in enumerate(Term.out) if text.startswith("\x1b[2J")]
+    self.assertEqual(len(full), 2)
+    self.assertNotIn("48;2;255;252;240", Term.out[0])
+    self.assertIn("48;2;255;252;240", Term.out[full[1]])
 
 
 CHILD = """

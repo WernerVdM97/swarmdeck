@@ -17,7 +17,7 @@ import sys
 import time
 from collections import namedtuple
 
-from swarmdeck import emit, facelist, faces, render_tmux, state, store, tabname
+from swarmdeck import emit, facelist, faces, palette, render_tmux, state, store, tabname
 from swarmdeck.ui import cells, confirm, glyphs, layout
 from swarmdeck.ui.cells import Grid, L, width
 from swarmdeck.ui.confirm import Confirm
@@ -329,7 +329,7 @@ def tab(model, card, face, current, st=None):
 
 def _strip(c, model, st, y):
   """The status line as it would look with the cursor's card as the current tab."""
-  c.g.fill(0, y, c.w, 1, "bg_sunk")
+  c.line(0, y, styled(palette.tmux_bg("bg_sunk") + " " * c.w))  # tmux has the system's theme
   first = model.card(st.sel)
   x = 1
   for card in [first] + [d for d in model.cards if d is not first]:
@@ -905,13 +905,15 @@ def loop(term, tier_of, clock=time.time):
   while p.looking and not p.looking.done and time.monotonic() < end:
     time.sleep(0.001)
   p.poll()
-  prev = view = asked = None
+  prev = view = asked = look = None
   repaint = full = True
   due = polled = time.monotonic()
   while True:
     now = time.monotonic()
     if repaint or now >= due:
       view = p.view(cols, rows)
+      was, look = look, palette.look()
+      full = full or look != was  # as in app.run
       out = cells.to_ansi(view.g, None if full else prev)
       if p.state.confirm is not None and p.state.confirm is not asked:
         term.discard()  # nothing typed before the question shows may answer it
