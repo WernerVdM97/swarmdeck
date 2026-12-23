@@ -1,0 +1,7 @@
+# colors.toml style: spaces around = and quoted values
+[colors]
+mode = "light"
+bg = "#faf4ed"
+fg = "#575279"
+red = "#b4637a"
+orange = "#d7827e"

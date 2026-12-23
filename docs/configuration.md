@@ -39,38 +39,31 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 
 swarmdeck draws with the shared colour names: 16 hues and 17 roles, the same ones tmux-onebar and nocap use. Without a `palette` key or `SWD_PALETTE` it reads the current [huemax](https://github.com/WernerVdM97/hue-maxxing) theme, `${XDG_STATE_HOME:-~/.local/state}/huemax/current/palette.env`, so `huemax set <name>` recolours swd on its next frame. Without huemax it uses Catppuccin Mocha. A palette that is set but not readable means Catppuccin Mocha, not huemax.
 
-A palette file holds `name=#rrggbb` lines. `#` starts a comment line, unknown names are ignored, and `mode=dark` or `mode=light` is read. Lines like `name = "#rrggbb"` work too, so an Omarchy `colors.toml` can be used as it is. A name missing from the file is read from its Catppuccin name when the file has one (last column), else taken from the built-in palette. In a file with Catppuccin names, `sky` is Catppuccin's sky, our `cyan`.
+A palette file holds `name=#rrggbb` lines (`name = "#rrggbb"` works too). `#` starts a comment line, unknown names are ignored, and `mode=dark` or `mode=light` is read. A name missing from the file comes from the built-in palette, but a role follows its hue when the file has that (last column).
 
-| Hue | Catppuccin | Hue | Catppuccin |
-| --- | --- | --- | --- |
-| `red` | `red` | `cyan` | `sky` |
-| `coral` | `flamingo` | `sky` | `sapphire` |
-| `orange` | `peach` | `blue` | `blue` |
-| `amber` | | `indigo` | `lavender` |
-| `yellow` | `yellow` | `purple` | `mauve` |
-| `lime` | | `magenta` | |
-| `green` | `green` | `pink` | `pink` |
-| `teal` | `teal` | `rose` | `maroon` |
+Hues: `red` `coral` `orange` `amber` `yellow` `lime` `green` `teal` `cyan` `sky` `blue` `indigo` `purple` `magenta` `pink` `rose`.
 
-| Role | Meaning | Catppuccin |
+| Role | Meaning | Follows |
 | --- | --- | --- |
-| `bg_sunk` | the bar strip | `bar` if set, else `mantle` |
-| `bg` | background | `base` |
-| `surface_1` | text blocks, pill grounds | `surface0` |
-| `surface_2` | rules, rails, tab face blocks | `surface1` |
-| `surface_3` | selection and borders only | `surface2` |
-| `border` | | `overlay0` |
-| `fg` | main text | `text` |
-| `fg_dim` | secondary text | `subtext0` |
-| `fg_mute` | hints, units | `overlay1` |
-| `fg_faint` | placeholders, idle, empty values | `overlay0` |
-| `on_accent` | text on a coloured fill | `crust` |
-| `accent` | the popup frame and the current tab | `peach` |
+| `bg_sunk` | the bar strip | |
+| `bg` | background | |
+| `surface_1` | text blocks, pill grounds | |
+| `surface_2` | rules, rails, tab face blocks | |
+| `surface_3` | selection and borders only | |
+| `border` | | |
+| `fg` | main text | |
+| `fg_dim` | secondary text | |
+| `fg_mute` | hints, units | |
+| `fg_faint` | placeholders, idle, empty values | |
+| `on_accent` | text on a coloured fill | `bg_sunk` |
+| `accent` | the popup frame and the current tab | `orange` |
 | `ok` | done | `green` |
 | `warn` | waiting | `yellow` |
 | `error` | error | `red` |
-| `info` | delegating, links | `sapphire` |
-| `muted` | quiet | `overlay1` |
+| `info` | delegating, links | `cyan` |
+| `muted` | quiet | `fg_mute` |
+
+Palettes with other names, such as Catppuccin's (`mauve`, `surface0`), Omarchy's or base16, are [huemax's to translate](https://github.com/WernerVdM97/hue-maxxing/blob/main/docs/themes.md#palettes-from-elsewhere): save the file as `~/.config/huemax/themes/<name>/colors.toml` (`base16.yaml` for a base16 scheme), run `huemax set <name>` and remove `palette`. swarmdeck used to read Catppuccin's names itself. It now leaves such a file alone and uses the built-in palette, and `swd doctor` says so.
 
 Agent states draw in `warn`, `error`, `ok`, `muted`, `info` (delegating), `blue` (running), `purple` (spawned) and `fg_faint` (idle). Gauges, effort levels and session faces use hues.
 

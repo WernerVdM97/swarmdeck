@@ -3,9 +3,9 @@
 The path comes from $SWD_PALETTE or the `palette` config key, else the current huemax theme
 (`$XDG_STATE_HOME/huemax/current/palette.env`). The file is parsed, never executed:
 `name=#rrggbb` and `name = "#rrggbb"` lines count, `#` starts a comment line, `mode=dark|light`
-is read, anything else is ignored. A name comes from the file, else from the file's
-Catppuccin name for it, else from the built-in palette. A missing or unreadable file means the
-built-in palette.
+is read, anything else is ignored. A name comes from the file, a role else from the hue it
+follows when the file has that, else from the built-in palette. A missing or unreadable file, or
+one with Catppuccin's names, means the built-in palette: other palettes are huemax's to translate.
 """
 import os
 import re
@@ -34,25 +34,18 @@ BUILTIN = {
   "ok": "#a6e3a1", "warn": "#f9e2af", "error": "#f38ba8", "info": "#74c7ec", "muted": "#7f849c",
 }
 
-# name -> the Catppuccin names it is read from, first found wins (spec 2.3). `bar` is not
-# Catppuccin: a flat statusline ground some palette files add.
-FROM_CATPPUCCIN = {
-  "red": ("red",), "coral": ("flamingo",), "orange": ("peach",), "yellow": ("yellow",),
-  "green": ("green",), "teal": ("teal",), "cyan": ("sky",), "sky": ("sapphire",),
-  "blue": ("blue",), "indigo": ("lavender",), "purple": ("mauve",), "pink": ("pink",),
-  "rose": ("maroon",),
-  "bg_sunk": ("bar", "mantle"), "bg": ("base",), "surface_1": ("surface0",),
-  "surface_2": ("surface1",), "surface_3": ("surface2",), "border": ("overlay0",),
-  "fg": ("text",), "fg_dim": ("subtext0",), "fg_mute": ("overlay1",), "fg_faint": ("overlay0",),
-  "on_accent": ("crust",), "accent": ("peach",), "ok": ("green",), "warn": ("yellow",),
-  "error": ("red",), "info": ("sapphire",), "muted": ("overlay1",),
-}
+# role -> the name it follows when the file lacks the role, as in huemax
+FOLLOWS = {"accent": "orange", "ok": "green", "warn": "yellow", "error": "red", "info": "cyan",
+           "muted": "fg_mute", "on_accent": "bg_sunk"}
 
-# Any of these in a file makes it a Catppuccin file, whose `sky` is our cyan.
+# Any of these in a file without our bg and fg says it has Catppuccin's names. Such a file is
+# left alone: red, green or sky from it on our built-in greys would be neither theme.
 _CATPPUCCIN_ONLY = frozenset((
   "rosewater", "flamingo", "mauve", "maroon", "peach", "sapphire", "lavender", "text",
   "subtext1", "subtext0", "overlay2", "overlay1", "overlay0", "surface2", "surface1",
-  "surface0", "base", "mantle", "crust", "bar"))
+  "surface0", "base", "mantle", "crust"))
+HUEMAX_DOCS = ("https://github.com/WernerVdM97/hue-maxxing/blob/main/docs/themes.md"
+               "#palettes-from-elsewhere")
 
 
 def _configured():
@@ -112,26 +105,20 @@ def _parse(text):
   return out, mode
 
 
+def _is_catppuccin(names):
+  return not {"bg", "fg"} <= names.keys() and not _CATPPUCCIN_ONLY.isdisjoint(names)
+
+
 def _merge(names):
-  ours, catp = dict(names), dict(names)
-  if _CATPPUCCIN_ONLY.intersection(names):
-    ours.pop("sky", None)
-  else:
-    catp.pop("sky", None)
-  out = {}
-  for name in BUILTIN:
-    if name in ours:
-      out[name] = ours[name]
-      continue
-    out[name] = next((catp[c] for c in FROM_CATPPUCCIN.get(name, ()) if c in catp), BUILTIN[name])
-  return out
+  return {name: names.get(name) or names.get(FOLLOWS.get(name)) or BUILTIN[name] for name in BUILTIN}
 
 
 def _read():
-  """(names, mode) for the active palette, cached on the file's identity."""
+  """(names, mode, whether the file has Catppuccin's names) for the active palette, cached on
+  the file's identity."""
   path = palette_path()
   if path is None:
-    return _merge({}), "dark"
+    return _merge({}), "dark", False
   try:
     st = os.stat(path)
     key = (path, st.st_ino, st.st_mtime_ns, st.st_size)
@@ -139,11 +126,12 @@ def _read():
       with open(path, "r", encoding="utf-8", errors="replace") as f:
         names, mode = _parse(f.read())
       _cache.clear()
-      _cache[key] = (_merge(names), mode or "dark")
-    names, mode = _cache[key]
-    return dict(names), mode
+      foreign = _is_catppuccin(names)
+      _cache[key] = (_merge({}), "dark", True) if foreign else (_merge(names), mode or "dark", False)
+    names, mode, foreign = _cache[key]
+    return dict(names), mode, foreign
   except OSError:
-    return _merge({}), "dark"
+    return _merge({}), "dark", False
 
 
 def load():
@@ -154,6 +142,11 @@ def load():
 def mode():
   """'dark' or 'light' as the palette file declares it; dark by default."""
   return _read()[1]
+
+
+def is_catppuccin():
+  """Whether the active file has Catppuccin's names, so that load() gives the built-in palette."""
+  return _read()[2]
 
 
 def hex(name):

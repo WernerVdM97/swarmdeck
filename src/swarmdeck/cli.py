@@ -844,6 +844,9 @@ def _check_tmux():
 def _check_palette():
   from . import palette
   path = palette.palette_path()
+  if path and palette.is_catppuccin():
+    return ("warn", "not used: %s has Catppuccin's colour names" % path,
+            "huemax reads those, make it a theme: " + palette.HUEMAX_DOCS)
   if path:
     return "ok", "%s (%s)" % (path, palette.mode()), None
   asked = os.environ.get("SWD_PALETTE")

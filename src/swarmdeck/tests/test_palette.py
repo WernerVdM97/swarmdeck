@@ -137,52 +137,28 @@ class BuiltinTest(FixtureCase):
     self.assertEqual(palette.load(), palette.BUILTIN)
 
 
-class CatppuccinTest(FixtureCase):
-  """Catppuccin names in a file map onto ours through the spec 2.3 Catppuccin column."""
-
-  def test_a_catppuccin_file_resolves_every_name(self):
+class NamesTest(FixtureCase):
+  def test_a_file_with_every_name(self):
     os.environ["SWD_PALETTE"] = MOCHA
+    self.assertEqual(palette.load(), dict(palette.BUILTIN, bg_sunk="#1c1c1c"))
+
+  def test_a_role_the_file_leaves_out_follows_its_hue(self):
+    self.palette("orange=#010101\ngreen=#020202\nyellow=#030303\nred=#040404\ncyan=#050505\n"
+                 "fg_mute=#060606\nbg_sunk=#070707\n")
     p = palette.load()
-    want = {
-      "red": "#f38ba8", "coral": "#f2cdcd", "orange": "#fab387", "yellow": "#f9e2af",
-      "green": "#a6e3a1", "teal": "#94e2d5", "cyan": "#89dceb", "sky": "#74c7ec",
-      "blue": "#89b4fa", "indigo": "#b4befe", "purple": "#cba6f7", "pink": "#f5c2e7",
-      "rose": "#eba0ac", "bg": "#1e1e2e", "surface_1": "#313244", "surface_2": "#45475a",
-      "surface_3": "#585b70", "border": "#6c7086", "fg": "#cdd6f4", "fg_dim": "#a6adc8",
-      "fg_mute": "#7f849c", "fg_faint": "#6c7086", "on_accent": "#11111b", "accent": "#fab387",
-      "ok": "#a6e3a1", "warn": "#f9e2af", "error": "#f38ba8", "info": "#74c7ec",
-      "muted": "#7f849c",
-      "bg_sunk": "#1c1c1c",  # from `bar`, which the fixture sets
-    }
-    for name, value in want.items():
-      self.assertEqual(p[name], value, name)
-    for name in ("amber", "lime", "magenta"):  # Catppuccin has none
-      self.assertEqual(p[name], palette.BUILTIN[name], name)
+    self.assertEqual([p[n] for n in ("accent", "ok", "warn", "error", "info", "muted", "on_accent")],
+                     ["#0%d0%d0%d" % (i, i, i) for i in range(1, 8)])
 
-  def test_bg_sunk_is_mantle_without_bar(self):
-    self.palette("mantle=#010101\n")
-    self.assertEqual(palette.hex("bg_sunk"), "#010101")
-
-  def test_sky_in_a_catppuccin_file_is_our_cyan(self):
-    self.palette("sky=#010203\nsapphire=#040506\n")
+  def test_a_role_in_the_file_wins_over_its_hue(self):
+    self.palette("orange=#010203\naccent=#0a0b0c\n")
     p = palette.load()
-    self.assertEqual((p["cyan"], p["sky"], p["info"]), ("#010203", "#040506", "#040506"))
+    self.assertEqual((p["accent"], p["orange"]), ("#0a0b0c", "#010203"))
+    self.assertEqual((p["ok"], p["info"]), (palette.BUILTIN["ok"], palette.BUILTIN["info"]))
 
-  def test_sky_in_our_file_is_our_sky(self):
+  def test_sky_is_our_sky(self):
     self.palette("sky=#010203\nred=#040506\n")
     p = palette.load()
     self.assertEqual((p["sky"], p["cyan"]), ("#010203", palette.BUILTIN["cyan"]))
-
-  def test_roles_derive_from_the_files_catppuccin_names(self):
-    self.palette("peach=#010203\ntext=#040506\n")
-    p = palette.load()
-    self.assertEqual((p["accent"], p["orange"], p["fg"]), ("#010203", "#010203", "#040506"))
-    self.assertEqual(p["ok"], palette.BUILTIN["ok"])
-
-  def test_our_names_win_over_catppuccin_names(self):
-    self.palette("peach=#010203\naccent=#0a0b0c\n")
-    p = palette.load()
-    self.assertEqual((p["accent"], p["orange"]), ("#0a0b0c", "#010203"))
 
   def test_role_only_file_fills_the_rest_from_the_default(self):
     os.environ["SWD_PALETTE"] = os.path.join(FIX, "latte-roles.env")
@@ -192,8 +168,8 @@ class CatppuccinTest(FixtureCase):
     self.assertEqual(p["error"], palette.BUILTIN["error"])
     self.assertEqual(palette.mode(), "light")
 
-  def test_omarchy_style_file(self):
-    os.environ["SWD_PALETTE"] = os.path.join(FIX, "omarchy-colors.toml")
+  def test_colors_toml_style_file(self):
+    os.environ["SWD_PALETTE"] = os.path.join(FIX, "quoted-colors.toml")
     p = palette.load()
     self.assertEqual((p["bg"], p["fg"], p["error"], p["accent"]),
                      ("#faf4ed", "#575279", "#b4637a", "#d7827e"))
@@ -202,6 +178,24 @@ class CatppuccinTest(FixtureCase):
   def test_mode_ignores_other_values(self):
     self.palette("mode=sepia\n")
     self.assertEqual(palette.mode(), "dark")
+
+
+class CatppuccinTest(FixtureCase):
+  """A file with Catppuccin's names is huemax's to read."""
+
+  def test_it_is_left_alone(self):
+    for name in ("mauve", "peach", "base", "text", "surface0", "crust"):
+      self.palette("mode=light\n%s=#010203\nred=#040506\nsky=#070809\naccent=#0a0b0c\n" % name, name)
+      self.assertTrue(palette.is_catppuccin(), name)
+      self.assertEqual((palette.load(), palette.mode()), (palette.BUILTIN, "dark"), name)
+
+  def test_our_bg_and_fg_make_it_our_file(self):
+    self.palette("bg=#000000\nfg=#ffffff\nmauve=#010203\nsky=#070809\n")
+    self.assertFalse(palette.is_catppuccin())
+    self.assertEqual((palette.hex("bg"), palette.hex("sky")), ("#000000", "#070809"))
+
+  def test_no_file_is_not_one(self):
+    self.assertFalse(palette.is_catppuccin())
 
 
 class SelectionTest(FixtureCase):
@@ -344,7 +338,7 @@ class HelperTest(FixtureCase):
 
 
 class VocabularyTest(unittest.TestCase):
-  """swd draws with hue and role names only (spec 2.3); theme names are palette input."""
+  """swd draws with hue and role names only (spec 2.3)."""
 
   def test_every_colour_constant_is_a_hue_or_role(self):
     used = set(glyphs.STATE_COLOUR.values()) | set(render_tmux.SESSION_COLOURS)
@@ -356,7 +350,7 @@ class VocabularyTest(unittest.TestCase):
 
   def test_no_catppuccin_name_in_the_source(self):
     # "text" is also a JSON key in the hook and alert code, so it is left out
-    names = sorted(palette._CATPPUCCIN_ONLY - {"text"})
+    names = sorted(palette._CATPPUCCIN_ONLY - {"text"} | {"bar"})
     rx = re.compile(r"[\"'](%s)[\"']" % "|".join(names))
     root = os.path.dirname(palette.__file__)
     hits = []
