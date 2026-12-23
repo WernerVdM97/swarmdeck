@@ -79,7 +79,8 @@ class OnebarClickTest(unittest.TestCase):
     the start; later: returns the plugin to add once the server runs."""
     if swd:
       os.symlink(h.SWD, self.swd)
-    self.add("set -g mouse on", *["run-shell '%s'" % p for p in plugins])
+    # a long host name, as on a CI runner, leaves no room for the tabs and the tile
+    self.add("set -g mouse on", "set -g @onebar_os off", *["run-shell '%s'" % p for p in plugins])
     rc, _, err = h.start_server(self.tmux, "-f", self.conf, "new-session", "-d", "-s", "t",
                                 "-n", "w0", "-x", str(cols), "-y", "30", "cat")
     self.addCleanup(self.tmux, "kill-server")
