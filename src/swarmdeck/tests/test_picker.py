@@ -199,7 +199,7 @@ class CardsTest(PickerCase):
 
 class MoveTest(unittest.TestCase):
   """A made-up list of ten cards, four across, two rows of them on the screen."""
-  GEO = picker.Geo(4, 2, 20, 6, 0, 4, True)
+  GEO = picker.Geo(4, 2, 20, 6, 0, 4, True, 100)
 
   def setUp(self):
     entries = [facelist.Entry(("repo", "r%d" % i), "r%d" % i, "/r%d" % i, 1, 1000 - i, None, None, None, True)
@@ -536,6 +536,38 @@ class FolderKeysTest(PickerCase):
     self.assertNotIn("other", self.saved())
     self.assertEqual((p.state.sel, p.state.open), (a, False))
     self.assertEqual(faces.folder(a[1]), before)
+
+  def test_every_folder_of_the_group_can_be_taken_out(self):
+    long = self.path("a-rather-long-name-for-a-folder", "with-another-long-one-below-it")
+    paths = [self.path("n%02d" % i) for i in range(23)] + [os.path.join(long, "%02d" % i) for i in range(4)]
+    for w, h, tier in SIZES:
+      with self.subTest(size=(w, h, tier)):
+        for path in paths:
+          faces.group(path)
+        p = self.do(self.picker(tier), ("card", faces.OTHER), size=(w, h))
+        left = set(p.model.book.others)
+        for _ in range(200):
+          c = p.view(w, h)
+          tiles = [hit for hit in c.hits if hit[4][0] == "key" and hit[4][1].isdigit() and hit[4][1] != "0"]
+          if not tiles:
+            break
+          self.assertTrue(all(0 <= x0 < x1 <= w for x0, _, x1, _, _ in tiles))
+          self.do(p, c.hit(*tiles[-1][:2]), size=(w, h))
+          now = set(p.model.book.others)
+          self.assertEqual(len(left - now), 1)
+          left = now
+        self.assertEqual(left, set())
+
+  def test_more_turns_the_page_of_the_group(self):
+    for i in range(23):
+      faces.group(self.path("n%02d" % i))
+    p, seen, pages = self.do(self.picker(), ("card", faces.OTHER)), [], 0
+    while not pages or p.state.page:
+      seen += re.findall(r"~/(n\d\d)", "".join(self.rows(p)))
+      self.assertIn("(m)ore", "".join(self.rows(p)))
+      self.do(p, "m")
+      pages += 1
+    self.assertEqual(seen, ["n%02d" % i for i in range(23)])
 
   def test_one_folder_by_itself(self):
     p = self.do(self.picker(), ("card", ("dir", self.path("papers", "a"))), "o", "y")

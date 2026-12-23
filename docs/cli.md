@@ -62,7 +62,7 @@ Open a card with Enter or a click to see all the glyph sets, with the dashboard 
 | `x` | hide a folder outside git, or bring it back | the same |
 | `o`, `O` | put the folder, or the one around it, in the other group (asks) | the same |
 | `.` | show or fold the hidden folders | |
-| `1` to `9` | | on the group: take a folder out |
+| `1` to `9`, `m` | | on the group: take a folder out, show more of them |
 | Esc, `q` | leave | back, nothing saved |
 
 Everything on the screen can be clicked: cards, glyphs, sets, the keys at the bottom, the tiles and the scrollbar.

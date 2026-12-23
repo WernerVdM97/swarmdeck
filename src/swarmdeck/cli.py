@@ -52,7 +52,8 @@ it, o puts it in the "other" group (asks first) and . shows the hidden ones. Loo
 what has a question mark gets a glyph from its next agent, or from you.
 
 Opened: arrows pick a glyph, Tab goes to the letter for narrow screens and back, 0 takes a free
-one, Enter saves, Esc changes nothing. Every key on the screen is also a button.
+one, Enter saves, Esc changes nothing. On the group a digit takes a folder out and m shows more of
+them. Every key on the screen is also a button.
 """
 
 STATUSLINE_HELP = """usage: swd statusline [--mcp N] < payload.json

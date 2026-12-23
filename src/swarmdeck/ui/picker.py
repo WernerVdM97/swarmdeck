@@ -31,19 +31,21 @@ MIN_W, MIN_H = 30, 8
 TALL, SHORT = 6, 4  # rows of a card
 HEAD = " %sfaces "
 HIDDEN_KEY = "."
+TAKE_OUT = "take out"
 # the actions that write; the others only ask or tell
 SAVES = ("save", "set", "deal_now", "undo_now", "hide", "group_now", "ungroup")
 
 # sel: the ref of the card the cursor is on; open: its glyphs show; focus: "species" or "greek",
-# what the arrows change there; pick: the faces the user has gone to and not saved; top: the first
-# row of cards on the screen; hidden: hidden folders are listed; confirm: the question that waits for
-# an answer
-State = namedtuple("State", "sel open focus pick top hidden confirm",
-                   defaults=(None, False, "species", None, 0, False, None))
+# what the arrows change there; pick: the faces the user has gone to and not saved; page: the first
+# folder of the group that shows; top: the first row of cards on the screen; hidden: hidden folders
+# are listed; confirm: the question that waits for an answer
+State = namedtuple("State", "sel open focus pick page top hidden confirm",
+                   defaults=(None, False, "species", None, 0, 0, False, None))
 # face: {"species", "greek"}, or what there is of it; dim: hidden, or never used
 Card = namedtuple("Card", "ref entry face dim hidden")
-# cols x rows: how many cards show; cw, ch, gap: a card's cells and the blank row below it
-Geo = namedtuple("Geo", "cols rows cw ch gap top strip")
+# cols x rows: how many cards show; cw, ch, gap: a card's cells and the blank row below it; w: the
+# width of the screen
+Geo = namedtuple("Geo", "cols rows cw ch gap top strip w")
 
 
 def tilde(path):
@@ -131,7 +133,7 @@ def normalize(st, model, old=()):
 
 
 def opened(st, model, ref):
-  return st if model.card(ref) is None else st._replace(sel=ref, open=True, pick={}, focus=model.key)
+  return st if model.card(ref) is None else st._replace(sel=ref, open=True, pick={}, page=0, focus=model.key)
 
 
 def shown(model, card, st):
@@ -201,7 +203,7 @@ def _on_cards(st, model, k, geo):
   return st, _folder_key(card, k)
 
 
-def _on_faces(st, model, k):
+def _on_faces(st, model, k, w):
   card = model.card(st.sel)
   rows, at = model.rows(st.focus), shown(model, card, st)[st.focus]
   r, c = next((i, row.index(at)) for i, row in enumerate(rows) if at in row)
@@ -219,8 +221,12 @@ def _on_faces(st, model, k):
     return st._replace(focus="greek" if st.focus == "species" else "species"), None
   if k == "0":
     return _picked(st, st.focus, model.auto(card, st.focus)), None
-  if card.ref == faces.OTHER and k.isdigit() and 0 < int(k) <= len(model.book.others):
-    return st, ("ungroup", model.book.others[int(k) - 1])
+  if card.ref == faces.OTHER:
+    start, tiles, more = _members(model, st, w)
+    if k == "m" and more:
+      return st._replace(page=(start + len(tiles)) % len(model.book.others)), None
+    if k.isdigit() and 0 < int(k) <= len(tiles):
+      return st, ("ungroup", tiles[int(k) - 1][0])
   return st, _folder_key(card, k)
 
 
@@ -249,7 +255,7 @@ def reduce(st, model, ev, geo):
     kind, ev = "key", ("key", "down" if ev[1] > 0 else "up")
   if kind != "key":
     return st, None
-  return _on_faces(st, model, ev[1]) if st.open else _on_cards(st, model, ev[1], geo)
+  return _on_faces(st, model, ev[1], geo.w) if st.open else _on_cards(st, model, ev[1], geo)
 
 
 # ---------- drawing ----------
@@ -390,7 +396,7 @@ def geometry(model, w, h):
   room = h - top - 1
   lines = int(math.ceil(len(model.cards) / float(cols)))
   gap = 1 if wide and lines * (ch + 1) - 1 <= room else 0
-  return Geo(cols, max(1, (room + gap) // (ch + gap)), (w - 2 - (cols - 1) * across) // cols, ch, gap, top, strip)
+  return Geo(cols, max(1, (room + gap) // (ch + gap)), (w - 2 - (cols - 1) * across) // cols, ch, gap, top, strip, w)
 
 
 def _mark(model, card, room):
@@ -561,15 +567,54 @@ def _row(model, card, st, w):
   return layout._item(ctx, ctx.order[0], w, True)
 
 
-def _folder_tiles(c, model, card, x, y):
-  """What can be done with a folder, or what the group holds."""
-  if card.ref == faces.OTHER:
-    x = c.text(x, y, "take out", "fg_mute") + 1
-    for i, path in enumerate(model.book.others[:9]):
-      text = "(%d) %s" % (i + 1, tilde(path))
-      if x + width(text) + 2 > c.w:
+def _left(model, w):
+  """Where the rows under the glyphs start."""
+  return 14 if model.nerd and w >= layout.WIDE_CLI else 1
+
+
+def _tail(text, w):
+  """The end of a path, in at most w cells."""
+  if width(text) <= w:
+    return text
+  while width(text) > w - 1:
+    text = text[1:]
+  return "\u2026" + text
+
+
+def _members(model, st, w):
+  """(start, [(folder, text)], more): the folders of the group that fit in a row of tiles from
+  st.page on, nine at most, and whether that leaves any out."""
+  paths = model.book.others
+  room = w - _left(model, w) - (len(TAKE_OUT) + 1 if w >= 44 else 0) - 1
+
+  def fit(start, room):
+    out = []
+    for path in paths[start:start + 9]:
+      text = "(%d) %s" % (len(out) + 1, tilde(path))
+      if out and width(text) + 2 > room:
         break
+      out.append((path, "(%d) %s" % (len(out) + 1, _tail(tilde(path), room - 6))))
+      room -= width(out[-1][1]) + 3
+    return out
+
+  if len(fit(0, room)) == len(paths) and width(tilde(paths[0])) <= room - 6:
+    return 0, fit(0, room), False
+  start = st.page if st.page < len(paths) else 0
+  tiles = fit(start, room - len("(m)ore +99") - 3 if len(paths) > 1 else room)
+  return start, tiles, len(tiles) < len(paths)
+
+
+def _folder_tiles(c, model, card, st, y):
+  """What can be done with a folder, or what the group holds."""
+  x = _left(model, c.w)
+  if card.ref == faces.OTHER:
+    if c.w >= 44:
+      x = c.text(x, y, TAKE_OUT, "fg_mute") + 1
+    _, tiles, more = _members(model, st, c.w)
+    for i, (_, text) in enumerate(tiles):
       x = c.tile(x, y, text, ev=("key", str(i + 1))) + 1
+    if more:
+      c.tile(x, y, "(m)ore +%d" % (len(model.book.others) - len(tiles)), ev=("key", "m"))
     return
   last = ("(x) show again" if card.hidden else "(x) hide", "x")
   if card.hidden:
@@ -593,8 +638,8 @@ def _draw_faces(c, model, st):
   card = model.card(st.sel)
   w, h, e, face = c.w, c.h, card.entry, shown(model, card, st)
   wide = w >= layout.WIDE_CLI
-  x0 = 1 if not model.nerd else 14 if wide else 10 if w >= 54 else 1
-  left = x0 if wide else 1
+  left = _left(model, w)
+  x0 = 10 if model.nerd and not wide and w >= 54 else left
   label = lambda y, text, on=False: x0 > 1 and c.text(2 if wide else 1, y, text, "fg" if on else "fg_mute", None,
                                                       "b" if on else "")
   most = max(len(row) for row in model.rows("species"))
@@ -655,7 +700,8 @@ def _draw_faces(c, model, st):
 
   status = lambda y: c.line(x0, y, _status(model, card, st, w - x0 - 1))
   pad = lambda rank: (rank, 1, lambda y: None)
-  rows = [(1, 1, head), pad(20)]
+  loose = card.ref[0] != "repo"
+  rows = [(3 if loose else 1, 1, head), pad(20)]
   if model.nerd:
     for i in range(len(glyphs.SETS)):
       rows += [(0, 1, set_row(i))] + ([pad(30)] if wide else [])
@@ -663,8 +709,8 @@ def _draw_faces(c, model, st):
   else:
     rows += [(0, (big + 1) * (10 // each) - 1, big_letters)]
   rows += [pad(22), (2, 1, status), pad(21), (6, 2, dashboard), pad(23), (7, 1, tabs), pad(20), (0, tall, buttons)]
-  if card.ref[0] != "repo":
-    rows += [pad(24), (3, 1, lambda y: _folder_tiles(c, model, card, left, y))]
+  if loose:
+    rows += [pad(24), (1, 1, lambda y: _folder_tiles(c, model, card, st, y))]
   room = h - (2 if h >= 14 else 1)
   while sum(r[1] for r in rows) > room and len(rows) > 1:
     rows.remove(max(rows, key=lambda r: r[0]))
