@@ -194,12 +194,13 @@ def frame_of(ctx, mode, w, h):
   return Frame(rows, layout.footer_spans(ctx, w, lay)[1], back, h - 1)
 
 
-def click_event(frame, x, y, grid=None):
+def click_event(frame, x, y, grid=None, held=False):
   """The semantic event for a left click at zero-based cell x, y, or None. grid: what is on
-  screen, for the links on it."""
+  screen, for the links on it. held: with ctrl or so, which makes many terminals follow a link
+  themselves; doing it here too would open it twice."""
   cell = None if grid is None else grid.cell(x, y)
   if cell and cell.link:
-    return ("url", cell.link)
+    return None if held else ("url", cell.link)
   if y == frame.footer_y:
     return next((("toggle", k) for x0, x1, k in frame.toggles if x0 <= x < x1), None)
   if y in frame.back:
@@ -463,7 +464,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
             mapped = confirm.click_event(question, cols, rows, ev[1], ev[2])
           else:
             mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2],
-                                 view.grid)
+                                 view.grid, len(ev) > 3)
           if mapped is None:
             continue
           ev = mapped

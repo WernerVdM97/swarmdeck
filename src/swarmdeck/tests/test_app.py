@@ -330,6 +330,7 @@ class FrameTest(unittest.TestCase):
     (x0, y), (x1, _) = at[0], at[-1]
     self.assertEqual(app.click_event(fr, x0, y, grid), ("url", pr))
     self.assertEqual(app.click_event(fr, x1, y, grid), ("url", pr))
+    self.assertIsNone(app.click_event(fr, x0, y, grid, held=True))
     for x in (x0 - 1, x1 + 1):
       self.assertEqual(app.click_event(fr, x, y, grid), ("back",))
     self.assertIsNone(app.click_event(fr, 500, 500, grid))
@@ -1082,9 +1083,9 @@ class PtyTest(Env):
     p.wait_for(lambda s: s.find("#7"), what="the drill-in")
     return p
 
-  def tap(self, p, text):
+  def tap(self, p, text, button=0):
     y = p.screen.find(text)[0]
-    p.send("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % ((width(p.screen.line(y).split(text)[0]) + 1, y + 1) * 2))
+    p.send("\x1b[<%d;%d;%dM\x1b[<%d;%d;%dm" % ((button, width(p.screen.line(y).split(text)[0]) + 1, y + 1) * 2))
 
   def opened(self):
     try:
@@ -1116,6 +1117,13 @@ class PtyTest(Env):
     p.wait_for(lambda s: not s.find("(y)es"), what="a no")
     self.assertIn("\x1b]8;;https://example.invalid/pull/7", p.screen.raw[len(before):])  # a hyperlink again
     self.tap(p, "AB-1")  # the next one counts again
+    p.wait_for(lambda s: self.opened(), what="the link")
+    self.assertEqual(self.opened(), ["1|https://example.invalid/browse/AB-1"])
+
+  def test_a_ctrl_click_is_left_to_the_terminal(self):
+    p = self.link()
+    self.tap(p, "#7", 16)
+    self.tap(p, "AB-1")
     p.wait_for(lambda s: self.opened(), what="the link")
     self.assertEqual(self.opened(), ["1|https://example.invalid/browse/AB-1"])
 
