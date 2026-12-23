@@ -15,8 +15,8 @@ import unittest
 from unittest import mock
 
 from swarmdeck import config, state, store, tmuxio
-from swarmdeck.ui import app, glyphs, layout
-from swarmdeck.ui.cells import width
+from swarmdeck.ui import app, confirm, glyphs, layout
+from swarmdeck.ui.cells import Grid, width
 from swarmdeck.tests.tmuxharness import start_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +160,12 @@ class ReduceTest(unittest.TestCase):
   def test_toggle_keys(self):
     self.assertEqual(self.step(S("a", False), ("key", "e"))[1], ("toggle", "est"))
     self.assertEqual(self.step(S("a", False), ("key", "b"))[1], ("toggle", "bell"))
+
+  def test_a_link_is_followed_and_changes_nothing_else(self):
+    st = S("a", True)
+    self.assertEqual(self.step(st, ("url", "https://x/")), (st, ("url", "https://x/")))
+    asked = st._replace(confirm=confirm.Confirm("t", "Sure?", [], ("yes",)))
+    self.assertEqual(self.step(asked, ("url", "https://x/")), (st, None))  # a question comes first
 
   def test_redraw_and_unknown_keys_change_nothing(self):
     self.assertEqual(self.step(S("a", False), ("key", "ctrl-l")), (S("a", False), ("redraw",)))
@@ -311,6 +317,22 @@ class FrameTest(unittest.TestCase):
     self.assertIsNone(app.click_event(frame, 0, 0))
     self.assertIsNone(app.click_event(frame, 61, 27))
     self.assertIsNone(app.click_event(frame, -1, 5))
+
+  def test_a_link_wins_over_the_row_it_is_on(self):
+    pr = "https://example.invalid/pull/7"
+    ctx = ctx_of([rec("1", pr=7, pr_url=pr)], selected="1")
+    ctx.open = True
+    fr = app.frame_of(ctx, "popup", 62, 24)
+    grid = Grid.from_lines(layout.popup_body(ctx, 62, 24), 62, 24)
+    at = [(x, y) for y in range(24) for x in range(62) if grid.cell(x, y).link]
+    self.assertEqual({grid.cell(x, y).link for x, y in at}, {pr})
+    self.assertIn("#7", "".join(grid.cell(x, y).ch for x, y in at))
+    (x0, y), (x1, _) = at[0], at[-1]
+    self.assertEqual(app.click_event(fr, x0, y, grid), ("url", pr))
+    self.assertEqual(app.click_event(fr, x1, y, grid), ("url", pr))
+    for x in (x0 - 1, x1 + 1):
+      self.assertEqual(app.click_event(fr, x, y, grid), ("back",))
+    self.assertIsNone(app.click_event(fr, 500, 500, grid))
 
   def test_back_click(self):
     s = sample()
@@ -751,22 +773,32 @@ class JumpCmdTest(unittest.TestCase):
 # ---------- a screen to read what the app paints ----------
 
 CSI = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
+OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+PART = re.compile(r"\x1b(?:\[[0-9;?]*|\][^\x07\x1b]*\x1b?)?\Z")  # a sequence cut by the end of a read
 
 
 class Screen(object):
-  """Just enough of a terminal for swd's output: CSI H, J, h, l, m and text."""
+  """Just enough of a terminal for swd's output: CSI H, J, h, l, m, OSC (skipped) and text."""
 
   def __init__(self):
     self.rows = {}
     self.x = self.y = 0
     self.modes = {}
     self.clears = 0
-    self.raw = ""
+    self.raw = self.part = ""
 
   def feed(self, text):
     self.raw += text
+    text = self.part + text
+    m = PART.search(text)
+    self.part = m.group() if m else ""
+    text = text[:len(text) - len(self.part)]
     i = 0
     while i < len(text):
+      m = OSC.match(text, i)
+      if m:
+        i = m.end()
+        continue
       m = CSI.match(text, i)
       if m:
         p, f = m.groups()
@@ -1032,6 +1064,65 @@ class PtyTest(Env):
     self.assertEqual(config.load().get_bool("estimator", False), True)
     p.send("q")
     self.assertEqual(p.wait_exit(), 0)
+
+  def link(self, **env):
+    """The drill-in of an agent with a key and a PR, an opener that logs, and where "#7" is."""
+    self.log = os.path.join(self.tmp, "opened")
+    opener = os.path.join(self.tmp, "opener")
+    with open(opener, "w") as f:
+      f.write('#!/bin/sh\nprintf "%%s|%%s\\n" "$#" "$1" >> "%s"\n' % self.log)
+    os.chmod(opener, 0o755)
+    config.set("jira_base", "https://example.invalid/browse/")
+    env = dict({"SWD_OPENER": opener}, **env)
+    with mock.patch.dict(os.environ, env):
+      p = self.start(records=[rec("1", jira="AB-1", pr=7, pr_url="https://example.invalid/pull/7"),
+                              rec("s", "done", parent="1")])
+    p.wait_for(lambda s: s.find("title 1"), what="first paint")
+    p.send(" ")
+    p.wait_for(lambda s: s.find("#7"), what="the drill-in")
+    return p
+
+  def tap(self, p, text):
+    y = p.screen.find(text)[0]
+    p.send("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % ((width(p.screen.line(y).split(text)[0]) + 1, y + 1) * 2))
+
+  def opened(self):
+    try:
+      with open(self.log) as f:
+        return f.read().split()
+    except OSError:
+      return []
+
+  def test_a_tap_on_a_link_opens_it_and_the_dashboard_stays(self):
+    p = self.link()
+    self.assertIn("\x1b]8;;https://example.invalid/pull/7\x1b\\", p.screen.raw)
+    for text, url in (("#7", "https://example.invalid/pull/7"), ("AB-1", "https://example.invalid/browse/AB-1")):
+      self.tap(p, text)
+      p.wait_for(lambda s: "1|" + url in self.opened(), what=url)
+    self.assertTrue(p.screen.find("#7"))  # neither closed nor gone back to the list
+    self.assertIsNone(p.proc.poll())
+    self.assertEqual(len(self.opened()), 2)
+    p.send("q")
+    self.assertEqual(p.wait_exit(), 0)
+    p.assert_restored()
+
+  def test_a_tap_on_a_link_beside_a_question_only_answers_the_question(self):
+    p = self.link()
+    p.send("r")
+    p.wait_for(lambda s: s.find("(y)es"), what="the question")
+    self.assertTrue(p.screen.find("#7"))
+    self.tap(p, "#7")
+    p.wait_for(lambda s: not s.find("(y)es"), what="a no")
+    self.tap(p, "AB-1")  # the next one counts again
+    p.wait_for(lambda s: self.opened(), what="the link")
+    self.assertEqual(self.opened(), ["1|https://example.invalid/browse/AB-1"])
+
+  def test_over_ssh_a_tap_copies_the_link(self):
+    p = self.link(SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22")
+    self.tap(p, "#7")
+    p.wait_for(lambda s: s.find("link copied"), what="the note")
+    self.assertIn("\x1b]52;c;", p.screen.raw)
+    self.assertEqual(self.opened(), [])
 
   def test_a_new_record_appears_without_input(self):
     p = self.start(records=[rec("a", "running", label="first one")])

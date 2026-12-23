@@ -1,5 +1,5 @@
 import atexit, os, shutil, tempfile
-for _k in ("TMUX", "TMUX_PANE", "SWD_TMUX_SOCKET", "SWD_PALETTE", "CLAUDE_PROJECT_DIR"):
+for _k in ("TMUX", "TMUX_PANE", "SWD_TMUX_SOCKET", "SWD_PALETTE", "CLAUDE_PROJECT_DIR", "SSH_CONNECTION"):
   os.environ.pop(_k, None)
 # Nothing in the suite may touch the real home: HOME and every XDG folder point at a
 # temporary root for the whole run (test_isolation pins it). swd moves old paths on first
@@ -26,6 +26,7 @@ os.chmod(_stub, 0o755)
 os.environ["SWD_CONFIG"] = os.path.join(_c, "swd.conf")
 os.environ["SWD_ESTIMATOR_CMD"] = _stub
 os.environ["SWD_GH"] = _stub  # never the real gh
+os.environ["SWD_OPENER"] = _stub  # nor a browser
 os.environ["SWD_CLAUDE"] = _stub  # nor the real claude: it would list and stop real sessions
 
 # Hang guard: a test that blocks (select, read, wait) fails after HARD_LIMIT seconds instead of

@@ -52,7 +52,7 @@ class GuardTest(unittest.TestCase):
         continue
       with open(path, encoding="utf-8") as f:
         text = f.read()
-      self.assertEqual(re.findall(r'\["tmux",\s*(?!\s|"-L")', text), [], name)
+      self.assertEqual(re.findall(r'\["tmux",\s*(?!\s|"-L"|"-V")', text), [], name)
       self.assertEqual(re.findall(r"""subprocess\.\w+\(\s*\[\s*['"]tmux['"]\s*\]""", text), [], name)
 
 

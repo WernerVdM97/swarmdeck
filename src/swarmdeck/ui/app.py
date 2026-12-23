@@ -24,7 +24,8 @@ A question is answered by y or a tap on its yes tile; anything else, Esc include
 Mouse and touch: a tap on an agent's face or state glyph (the first JUMP_X cells of its rows)
 jumps to its pane; anywhere else on its rows opens its drill-in (selects it in the wide CLI).
 In the drill-in a tap on the heading's face jumps, anywhere else on the heading goes back. A
-needs-you strip jumps; the est and bell pills toggle; the wheel scrolls.
+needs-you strip jumps; the est and bell pills toggle; the wheel scrolls. A tap on an underlined
+Jira key or PR opens its page in the browser, or copies the link over SSH.
 
 Scope: inside tmux only this server's agents (plus unstamped ones) are listed, and Enter on
 one stamped with another server does nothing; outside tmux the CLI lists them all.
@@ -44,7 +45,7 @@ import subprocess
 import sys
 import time
 
-from swarmdeck import config, gitinfo, harness, ledger, shown, state, statusfeed, store, tabname, tmuxio
+from swarmdeck import config, gitinfo, harness, ledger, links, shown, state, statusfeed, store, tabname, tmuxio
 from swarmdeck.ui import confirm, glyphs, layout, lifecycle
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
@@ -89,8 +90,9 @@ def reduce(st, ids, ev, mode, still=()):
   where a jump opens the drill-in instead. mode is the layout: "popup" for the compact one
   (the popup, a narrow terminal), "cli" for the wide one. Events: ("key", name), ("wheel",
   dy), ("eof",), ("resize",) and the mouse's ("pick", id) (jump), ("open", id), ("back",),
-  ("toggle", key). Actions: None, ("jump", id), ("quit",), ("toggle", key), ("redraw",), and
-  lifecycle.py's. While a question waits every event answers it: ("answer", yes) from the mouse."""
+  ("toggle", key), ("url", link). Actions: None, ("jump", id), ("quit",), ("toggle", key),
+  ("redraw",), ("url", link), and lifecycle.py's. While a question waits every event answers
+  it: ("answer", yes) from the mouse."""
   kind = ev[0]
   if st.confirm is not None and kind != "eof":
     return st._replace(confirm=None), st.confirm.action if confirm.answer(ev) else None
@@ -110,8 +112,8 @@ def reduce(st, ids, ev, mode, still=()):
     return st._replace(selected=ev[1], open=popup and ev[1] in ids), None
   if kind == "back":
     return st._replace(open=False), None
-  if kind == "toggle":
-    return st, ("toggle", ev[1])
+  if kind in ("toggle", "url"):
+    return st, (kind, ev[1])
   if kind != "key":
     return st, None
   k = ev[1]
@@ -191,8 +193,12 @@ def frame_of(ctx, mode, w, h):
   return Frame(rows, layout.footer_spans(ctx, w, lay)[1], back, h - 1)
 
 
-def click_event(frame, x, y):
-  """The semantic event for a left click at zero-based cell x, y, or None."""
+def click_event(frame, x, y, grid=None):
+  """The semantic event for a left click at zero-based cell x, y, or None. grid: what is on
+  screen, for the links on it."""
+  cell = None if grid is None else grid.cell(x, y)
+  if cell and cell.link:
+    return ("url", cell.link)
   if y == frame.footer_y:
     return next((("toggle", k) for x0, x1, k in frame.toggles if x0 <= x < x1), None)
   if y in frame.back:
@@ -346,7 +352,8 @@ class Dash(object):
     self.facts = dict(statusfeed.facts(now),
                       toggles={"est": settings.get_bool("estimator", False),
                                "bell": bell_on(settings)},
-                      git=git, jira_projects=settings.get_str("jira_projects"))
+                      git=git, jira_projects=settings.get_str("jira_projects"),
+                      jira_base=settings.get_str("jira_base"))
     from swarmdeck import estimator  # the footer's est pill shows the month's spend, on or off
     self.facts["estimator"] = estimator.status(now, settings)
     return True
@@ -449,7 +456,8 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
           if question is not None:
             mapped = confirm.click_event(question, cols, rows, ev[1], ev[2])
           else:
-            mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2])
+            mapped = click_event(frame_of(view.ctx, dash.layout_mode(cols), cols, rows), ev[1], ev[2],
+                                 view.grid)
           if mapped is None:
             continue
           ev = mapped
@@ -463,6 +471,8 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
           full = True
         elif action[0] == "toggle":
           dash.toggle(action[1])
+        elif action[0] == "url":
+          dash.note = links.follow(action[1], term.write)
         elif action[0] == "jump":
           if jump(dash.rec(action[1]) or {}, popup=mode == "popup") and mode == "popup":
             return 0

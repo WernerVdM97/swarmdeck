@@ -25,6 +25,15 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 | `estimator_minutes` | `2` | minutes between grades while running |
 | `palette` | empty | path to a palette file; empty uses the current huemax theme, else the built-in Catppuccin Mocha |
 | `jira_projects` | empty | Jira project keys that count (`AB,CD`); empty takes any `KEY-123`, so text such as `UTF-8` can show up as a key |
+| `jira_base` | empty | the web address a Jira key is added to, which makes keys clickable; empty shows the bare key |
+
+Jira keys link to their pages once swd knows your site:
+
+```sh
+swd config set jira_base 'https://<your-site>.atlassian.net/browse/'
+```
+
+Only `http` and `https` addresses are taken. A PR needs no setting, its address comes from the agent's statusline. What a click does is in [cli.md](cli.md#dashboard-keys).
 
 ## Environment
 
@@ -34,6 +43,7 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 | `SWD_CONFIG` | settings file, replacing `~/.config/swarmdeck/swarmdeck.conf` |
 | `SWD_PALETTE` | palette file; wins over the `palette` key |
 | `SWD_TMUX_SOCKET` | publish to this tmux server even outside tmux |
+| `SWD_OPENER` | the command that opens a link, replacing `open` (macOS) or `xdg-open`; it gets the address as its one argument |
 
 ## Palette
 

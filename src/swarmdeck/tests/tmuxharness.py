@@ -9,6 +9,7 @@ afterwards.
 import fcntl
 import os
 import pty
+import re
 import shutil
 import signal
 import struct
@@ -25,6 +26,16 @@ PLUGIN = os.path.join(ROOT, "swarmdeck.tmux")
 SWD = os.path.join(ROOT, "bin", "swd")
 HAVE_TMUX = shutil.which("tmux") is not None
 SOCK = "swd-test-%d" % os.getpid()
+
+
+def _version():
+  """tmux's (major, minor); a version without numbers (master) is the newest."""
+  out = subprocess.run(["tmux", "-V"], stdout=subprocess.PIPE, universal_newlines=True).stdout if HAVE_TMUX else ""
+  m = re.search(r"(\d+)\.(\d+)", out)
+  return (int(m.group(1)), int(m.group(2))) if m else (99, 0)
+
+
+needs_tmux_34 = unittest.skipUnless(HAVE_TMUX and _version() >= (3, 4), "needs tmux 3.4")
 
 _real_default = os.path.join(os.environ.get("TMUX_TMPDIR") or "/tmp", "tmux-%d" % os.getuid(),
                              "default")
@@ -126,6 +137,57 @@ def wait_for(fn, timeout=5.0, step=0.05):
       return v
     time.sleep(step)
   return fn()
+
+
+class Screen:
+  """A client of the server under test, drawn in a pane of a second one so its cells can be read."""
+  SOCK = SOCK + "-screen"
+
+  def __init__(self, env, cols, rows):
+    self.env = clean_env(env)
+    rc, _, err = start_server(self._run, "-f", "/dev/null", "new-session", "-d", "-s", "o", "-x", str(cols),
+                              "-y", str(rows), "exec env -u TMUX -u TMUX_PANE tmux -L %s attach -t t" % SOCK,
+                              ";", "set", "-g", "status", "off")
+    if rc:
+      raise AssertionError("screen: " + err)
+    self._tmux("resize-window", "-t", "o", "-x", str(cols), "-y", str(rows))
+
+  def _run(self, *args):
+    p = subprocess.run(["tmux", "-L", self.SOCK] + list(args), stdin=subprocess.DEVNULL, env=self.env,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+    return p.returncode, p.stdout, p.stderr
+
+  def _tmux(self, *args):
+    rc, out, err = self._run(*args)
+    if rc:
+      raise AssertionError("screen: " + err)
+    return out
+
+  def raw(self):
+    """What is on the screen with its colours and hyperlinks."""
+    return self._tmux("capture-pane", "-p", "-e", "-t", "o")
+
+  def lines(self):
+    return self._tmux("capture-pane", "-p", "-N", "-t", "o").split("\n")
+
+  def find(self, text):
+    """One-based (x, y) of text, looked for from the bottom."""
+    for y, line in reversed(list(enumerate(self.lines(), 1))):
+      if text in line:
+        return line.index(text) + 1, y
+
+  def send(self, text):
+    self._tmux("send-keys", "-t", "o", "-l", text)
+
+  def click(self, text):
+    time.sleep(0.4)  # tmux takes two clicks within 300 ms for a double click
+    # found right before the click: tiles move when the one beside them changes
+    x, y = wait_for(lambda: self.find(text), 15) or (0, 0)
+    for end in "Mm":
+      self.send("\x1b[<0;%d;%d%s" % (x, y, end))
+
+  def close(self):
+    self._run("kill-server")
 
 
 def start_server(run, *args):

@@ -22,6 +22,16 @@ Clients narrower than 63 columns should get the plain glyph tier and Greek faces
 
 `swd integration nocap` prints swarmdeck's segment for the [nocap](https://github.com/WernerVdM97/nocap) statusline (save it as `~/.local/share/nocap/segments/swd.sh`; list `swd` in nocap's `right=` if you set that list yourself). It works outside tmux. Each time swd publishes (every event and every tick) it also writes `$SWD_STATE_DIR/rollup`, two lines: the roll-up state word and the counts as plain text (headless runs included), both empty when nothing is running. The segment reads that file with `read`, so there is no Python start-up on the statusline's path, and hides itself when the file is missing, empty or older than 10 minutes. It shows a tile at rank 30 on the right, in the state's hue.
 
+## Links
+
+The dashboard prints Jira keys and PRs as hyperlinks (OSC 8) and opens the one you click by itself, so clicking works in any terminal (inside tmux with `set -g mouse on`). tmux 3.4 and newer also passes the hyperlinks on to a terminal it knows to support them, for your terminal's own hover and cmd or ctrl click. If yours supports them and tmux does not know it, add this, with your outer `$TERM`:
+
+```tmux
+set -as terminal-features ',xterm-256color:hyperlinks'
+```
+
+`tmux display -p '#{client_termfeatures}'` shows what tmux has detected.
+
 ## Tabs under tmux-onebar
 
 When `@onebar_version` is set, swd also publishes tab content per window and onebar draws it in its own styling:

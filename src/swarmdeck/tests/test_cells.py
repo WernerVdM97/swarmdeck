@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from swarmdeck.ui import cells
-from swarmdeck.ui.cells import Grid, L, Line
+from swarmdeck.ui.cells import Cell, Grid, L, Line
 
 HERE = os.path.dirname(__file__)
 FIXTURE = os.path.join(HERE, "fixtures", "ui", "dump_small.txt")
@@ -16,6 +16,9 @@ WIDE = "\u4e2d"      # East Asian Wide: two cells
 MARK = "\u0301"      # combining acute: zero cells
 FACE = "\U000F0BC9"  # Private Use Area: one cell
 CSI = "\x1b["
+URL = "https://example.invalid/browse/AB-1"
+OPEN = "\x1b]8;;" + URL + "\x1b\\"
+CLOSE = "\x1b]8;;\x1b\\"
 RED = CSI + "38;2;243;139;168m"
 BLUE = CSI + "38;2;137;180;250m"
 
@@ -200,15 +203,15 @@ class GridPutTest(unittest.TestCase):
     g = Grid(4, 2, bg="bar")
     self.assertEqual((g.w, g.h), (4, 2))
     self.assertEqual(g.rows(), ["    ", "    "])
-    self.assertEqual(g.cell(0, 0), (" ", None, "bar", 0))
+    self.assertEqual(g.cell(0, 0), Cell(" ", None, "bar", 0))
 
   def test_put_writes_text_and_style(self):
     g = Grid(6, 1)
     end = g.put(1, 0, "ab", "red", "bar", "bi")
     self.assertEqual(end, 3)
     self.assertEqual(g.rows(), [" ab   "])
-    self.assertEqual(g.cell(1, 0), ("a", "red", "bar", cells.BOLD | cells.ITALIC))
-    self.assertEqual(g.cell(3, 0), (" ", None, None, 0))
+    self.assertEqual(g.cell(1, 0), Cell("a", "red", "bar", cells.BOLD | cells.ITALIC))
+    self.assertEqual(g.cell(3, 0), Cell(" ", None, None, 0))
 
   def test_flag_letters(self):
     g = Grid(6, 1)
@@ -239,25 +242,25 @@ class GridPutTest(unittest.TestCase):
     self.assertEqual(g.cell(1, 0)[0], "a")
     self.assertEqual(g.cell(2, 0)[0], WIDE)
     self.assertEqual(g.cell(3, 0)[0], cells.CONT)
-    self.assertEqual(g.cell(3, 0)[1:], (None, None, 0))
+    self.assertEqual(g.cell(3, 0)[1:4], (None, None, 0))
     self.assertEqual(g.cell(4, 0)[0], "b")
 
   def test_continuation_shares_style(self):
     g = Grid(3, 1)
     g.put(0, 0, WIDE, "red", "bar", "b")
-    self.assertEqual(g.cell(0, 0), (WIDE, "red", "bar", cells.BOLD))
-    self.assertEqual(g.cell(1, 0), (cells.CONT, "red", "bar", cells.BOLD))
+    self.assertEqual(g.cell(0, 0), Cell(WIDE, "red", "bar", cells.BOLD))
+    self.assertEqual(g.cell(1, 0), Cell(cells.CONT, "red", "bar", cells.BOLD))
 
   def test_wide_glyph_split_by_the_right_edge_becomes_a_space(self):
     g = Grid(3, 1)
     g.put(2, 0, WIDE, "red", "bar")
-    self.assertEqual(g.cell(2, 0), (" ", "red", "bar", 0))
+    self.assertEqual(g.cell(2, 0), Cell(" ", "red", "bar", 0))
     self.assertEqual(g.rows(), ["   "])
 
   def test_wide_glyph_split_by_the_left_edge_becomes_a_space(self):
     g = Grid(3, 1)
     g.put(-1, 0, WIDE + "b", "red")
-    self.assertEqual(g.cell(0, 0), (" ", "red", None, 0))
+    self.assertEqual(g.cell(0, 0), Cell(" ", "red", None, 0))
     self.assertEqual(g.cell(1, 0)[0], "b")
 
   def test_zero_width_mark_attaches_to_previous_cell(self):
@@ -287,22 +290,22 @@ class GridPutTest(unittest.TestCase):
     g.put(0, 0, "a", None, "bar")
     g.put(1, 0, "b", None, "peach")
     g.put(0, 0, WIDE, "red")
-    self.assertEqual(g.cell(0, 0), (WIDE, "red", "bar", 0))
-    self.assertEqual(g.cell(1, 0), (cells.CONT, "red", "bar", 0))
+    self.assertEqual(g.cell(0, 0), Cell(WIDE, "red", "bar", 0))
+    self.assertEqual(g.cell(1, 0), Cell(cells.CONT, "red", "bar", 0))
 
   def test_overwriting_the_right_half_of_a_wide_glyph_blanks_the_left(self):
     g = Grid(4, 1)
     g.put(0, 0, WIDE + "ab", "red", "bar")
     g.put(1, 0, "x")
     self.assertEqual(g.rows(), [" xab"])
-    self.assertEqual(g.cell(0, 0), (" ", None, "bar", 0))
+    self.assertEqual(g.cell(0, 0), Cell(" ", None, "bar", 0))
 
   def test_overwriting_the_left_half_of_a_wide_glyph_blanks_the_right(self):
     g = Grid(4, 1)
     g.put(0, 0, "a" + WIDE + "b", None, "bar")
     g.put(1, 0, "x")
     self.assertEqual(g.rows(), ["ax b"])
-    self.assertEqual(g.cell(2, 0), (" ", None, "bar", 0))
+    self.assertEqual(g.cell(2, 0), Cell(" ", None, "bar", 0))
 
   def test_wide_glyph_over_halves_of_two_wide_glyphs(self):
     g = Grid(6, 1)
@@ -314,9 +317,9 @@ class GridPutTest(unittest.TestCase):
   def test_background_none_keeps_what_is_there(self):
     g = Grid(3, 1, bg="bar")
     g.put(0, 0, "a", "red")
-    self.assertEqual(g.cell(0, 0), ("a", "red", "bar", 0))
+    self.assertEqual(g.cell(0, 0), Cell("a", "red", "bar", 0))
     g.put(0, 0, "b", None, "peach")
-    self.assertEqual(g.cell(0, 0), ("b", None, "peach", 0))
+    self.assertEqual(g.cell(0, 0), Cell("b", None, "peach", 0))
 
   def test_control_characters_never_reach_the_grid(self):
     g = Grid(5, 1)
@@ -350,11 +353,11 @@ class GridPutTest(unittest.TestCase):
   def test_fill_clips_and_styles(self):
     g = Grid(4, 3)
     g.fill(2, 1, 5, 5, "bar")
-    self.assertEqual(g.cell(2, 1), (" ", None, "bar", 0))
-    self.assertEqual(g.cell(3, 2), (" ", None, "bar", 0))
-    self.assertEqual(g.cell(1, 1), (" ", None, None, 0))
+    self.assertEqual(g.cell(2, 1), Cell(" ", None, "bar", 0))
+    self.assertEqual(g.cell(3, 2), Cell(" ", None, "bar", 0))
+    self.assertEqual(g.cell(1, 1), Cell(" ", None, None, 0))
     g.fill(0, 0, 2, 1, "peach", "#", "red", "b")
-    self.assertEqual(g.cell(1, 0), ("#", "red", "peach", cells.BOLD))
+    self.assertEqual(g.cell(1, 0), Cell("#", "red", "peach", cells.BOLD))
     self.assertEqual(g.rows()[0], "##  ")
 
   def test_fill_over_half_a_wide_glyph_blanks_the_other_half(self):
@@ -383,8 +386,8 @@ class GridLineTest(unittest.TestCase):
     l = L("grey").add("ab", "red", None, "b").add("c", None, "bar")
     end = g.put_line(1, 0, l)
     self.assertEqual(g.rows(), [" abc" + " " * 4])
-    self.assertEqual(g.cell(1, 0), ("a", "red", "grey", cells.BOLD))
-    self.assertEqual(g.cell(3, 0), ("c", None, "bar", 0))
+    self.assertEqual(g.cell(1, 0), Cell("a", "red", "grey", cells.BOLD))
+    self.assertEqual(g.cell(3, 0), Cell("c", None, "bar", 0))
     self.assertEqual(g.cell(4, 0)[2], "grey")  # padded to the grid edge in the line's bg
     self.assertEqual(g.cell(0, 0)[2], None)
     self.assertEqual(end, 8)
@@ -407,9 +410,9 @@ class GridLineTest(unittest.TestCase):
     end = g.put(3, 0, "ab", "red")  # starts on a continuation, ends on a leader
     self.assertEqual(end, 5)
     self.assertEqual(g.rows(), [WIDE + cells.CONT + " ab " + "  "])
-    self.assertEqual(g.cell(2, 0), (" ", None, "base", 0))
-    self.assertEqual(g.cell(5, 0), (" ", None, "base", 0))
-    self.assertEqual(g.cell(3, 0)[1:], ("red", "base", 0))  # bg None keeps the cell's
+    self.assertEqual(g.cell(2, 0), Cell(" ", None, "base", 0))
+    self.assertEqual(g.cell(5, 0), Cell(" ", None, "base", 0))
+    self.assertEqual(g.cell(3, 0)[1:4], ("red", "base", 0))  # bg None keeps the cell's
 
   def test_an_ascii_run_clipped_at_either_edge(self):
     g = Grid(4, 1)
@@ -445,11 +448,11 @@ class GridLineTest(unittest.TestCase):
     g = Grid.from_lines([L().add("abcdef"), L("grey").add("x")], 4, 3)
     self.assertEqual(g.rows(), ["abcd", "x   ", "    "])
     self.assertEqual(g.cell(3, 1)[2], "grey")
-    self.assertEqual(g.cell(0, 2), (" ", None, None, 0))
+    self.assertEqual(g.cell(0, 2), Cell(" ", None, None, 0))
 
   def test_from_lines_background(self):
     g = Grid.from_lines([L().add("a")], 2, 1, bg="bar")
-    self.assertEqual(g.cell(1, 0), (" ", None, "bar", 0))
+    self.assertEqual(g.cell(1, 0), Cell(" ", None, "bar", 0))
 
 
 class ToAnsiTest(PaletteCase):
@@ -646,6 +649,8 @@ class ToAnsiDiffTest(PaletteCase):
           text = "".join(rng.choice(pool) for _ in range(rng.randint(1, 5)))
           g.put(rng.randint(-2, w), rng.randint(-1, h), text, rng.choice(colours),
                 rng.choice(colours), rng.choice(["", "b", "d", "iu", "r"]))
+      line = L().add("a").add(rng.choice(["bc", WIDE + "d"]), link=rng.choice([None, URL, URL + "2"]))
+      g.put_line(rng.randint(-1, w), rng.randint(0, h - 1), line, line.w)
 
     for _ in range(40):
       prev = Grid(w, h, rng.choice(colours))
@@ -682,16 +687,21 @@ class ToAnsiDiffTest(PaletteCase):
 
 
 def replay(ansi, w, h, screen=None):
-  """Tiny terminal: CUP, SGR and text. Returns rows of (char, (fg, bg, flags))."""
+  """Tiny terminal: CUP, SGR, OSC 8 and text. Returns rows of (char, (fg, bg, flags, link))."""
   import re
-  default = (None, None, frozenset())
+  default = (None, None, frozenset(), "")
   scr = [row[:] for row in screen] if screen else [[(" ", default)] * w for _ in range(h)]
   on = {"1": "b", "2": "d", "3": "i", "4": "u", "5": "k", "7": "r"}
   off = {"22": "bd", "23": "i", "24": "u", "25": "k", "27": "r"}
   x = y = 0
-  fg, bg, fl = default
+  fg, bg, fl, link = default
   i = 0
   while i < len(ansi):
+    m = re.match(r"\x1b\]8;;([!-~]*?)\x1b\\", ansi[i:])
+    if m:
+      i += m.end()
+      link = m.group(1)
+      continue
     m = re.match(r"\x1b\[([0-9;]*)([HJm])", ansi[i:])
     if m:
       i += m.end()
@@ -706,7 +716,7 @@ def replay(ansi, w, h, screen=None):
       while p:
         t = p.pop(0)
         if t == "0":
-          fg, bg, fl = default
+          fg, bg, fl = default[:3]
         elif t == "39":
           fg = None
         elif t == "49":
@@ -725,12 +735,84 @@ def replay(ansi, w, h, screen=None):
     if cells.width(ch) == 0:
       scr[y][x - 1] = (scr[y][x - 1][0] + ch, scr[y][x - 1][1])
       continue
-    scr[y][x] = (ch, (fg, bg, fl))
+    scr[y][x] = (ch, (fg, bg, fl, link))
     if cells.width(ch) == 2:
-      scr[y][x + 1] = ("", (fg, bg, fl))
+      scr[y][x + 1] = ("", (fg, bg, fl, link))
       x += 1
     x += 1
+  assert not link, "left inside a link"
   return scr
+
+
+def linked(grid, y=0):
+  """The cells of a row that carry a link, as (x, url)."""
+  return [(x, c.link) for x, c in enumerate(grid.row(y)) if c.link]
+
+
+class LinkTest(PaletteCase):
+  def line(self):
+    return L().add("a ").add("AB-1", "red", None, "u", URL).add(" z")
+
+  def test_a_line_knows_which_cells_link(self):
+    l = self.line()
+    self.assertEqual(l.links, [(2, 6, URL)])
+    self.assertEqual([r[0] for r in l.r], ["a ", "AB-1", " z"])  # runs stay as they were
+    self.assertEqual(L().add(WIDE, link=URL).links, [(0, 2, URL)])
+
+  def test_only_web_links_are_kept(self):
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "https://x/\x1b]52;c;aa\x07", "https://x/a b",
+                "https://x/\n", "", None, 5, "-a", "HTTPS"):
+      self.assertEqual(L().add("x", link=bad).links, [], bad)
+
+  def test_cat_and_right_move_the_links_along(self):
+    self.assertEqual(L().add("123").cat(self.line()).links, [(5, 9, URL)])
+    self.assertEqual(L().add("123").right(self.line(), 20).links, [(14, 18, URL)])
+
+  def test_cut_trims_and_drops_links(self):
+    self.assertEqual(self.line().cut(4).links, [(2, 4, URL)])
+    self.assertEqual(self.line().cut(2).links, [])
+    self.assertEqual(self.line().cut(8).links, [(2, 6, URL)])
+
+  def test_copy_does_not_share_links(self):
+    l = self.line()
+    l.copy().add("x", link=URL)
+    self.assertEqual(len(l.links), 1)
+
+  def test_put_line_marks_the_cells_and_clips(self):
+    g = Grid(8, 1)
+    g.put_line(1, 0, self.line())
+    self.assertEqual(linked(g), [(x, URL) for x in range(3, 7)])
+    g = Grid(4, 1)
+    g.put_line(-3, 0, self.line(), 8)
+    self.assertEqual(linked(g), [(x, URL) for x in range(3)])
+    g.put_line(0, 5, self.line())  # off the grid
+    self.assertEqual([c.link for c in Grid.from_lines([self.line()], 4, 1).row(0)], [None, None, URL, URL])
+
+  def test_what_is_drawn_over_a_link_takes_it_away(self):
+    g = Grid.from_lines([self.line()], 8, 1)
+    g.put(3, 0, "x")
+    g.fill(4, 0, 1, 1)
+    g.put(5, 0, "\u25c9")
+    self.assertEqual(linked(g), [(2, URL)])
+
+  def test_a_full_paint_opens_and_closes_the_link_once(self):
+    out = cells.to_ansi(Grid.from_lines([self.line()], 8, 1))
+    self.assertEqual((out.count(OPEN), out.count(CLOSE)), (1, 1))
+    self.assertIn(OPEN + "AB-1", out)
+    self.assertLess(out.index("AB-1"), out.index(CLOSE))
+    self.assertLess(out.index(CLOSE), out.index(" z"))
+
+  def test_a_link_at_the_end_is_closed(self):
+    out = cells.to_ansi(Grid.from_lines([L().add("AB-1", link=URL)], 4, 1))
+    self.assertTrue(out.endswith("AB-1" + CLOSE), repr(out))
+
+  def test_a_grid_without_links_prints_no_hyperlink(self):
+    self.assertNotIn("\x1b]8", cells.to_ansi(Grid.from_lines(small_lines(), 20, 7)))
+
+  def test_a_changed_link_repaints_its_cells_only(self):
+    prev = Grid.from_lines([L().add("a ").add("AB-1").add(" z")], 8, 1)
+    self.assertEqual(cells.to_ansi(Grid.from_lines([L().add("a ").add("AB-1", link=URL).add(" z")], 8, 1), prev),
+                     CSI + "1;3H" + OPEN + "AB-1" + CLOSE)
 
 
 class DumpTest(unittest.TestCase):

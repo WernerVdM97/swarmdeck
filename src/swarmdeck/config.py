@@ -32,6 +32,8 @@ Dashboard keys:
                  theme, else the built-in Catppuccin Mocha ("")
   jira_projects  comma list of Jira project keys ("AB,CD") that count as a key; empty
                  takes any KEY-123, so free text such as UTF-8 can show up ("")
+  jira_base      where Jira keys live, "https://<your-site>.atlassian.net/browse/"; empty
+                 shows a key without a link ("")
 """
 import fcntl
 import math
@@ -58,6 +60,7 @@ DEFAULTS = {
   "estimator_minutes": "2",
   "palette": "",
   "jira_projects": "",
+  "jira_base": "",
 }
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")

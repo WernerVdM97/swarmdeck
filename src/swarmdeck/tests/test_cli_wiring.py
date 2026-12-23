@@ -356,6 +356,22 @@ class JiraProjectsRuleTest(Base):
     self.assertIn("jira_projects=", self.main("config", "list")[1])
 
 
+class JiraBaseRuleTest(Base):
+  def test_it_takes_a_web_address_or_nothing(self):
+    self.assertEqual(config.DEFAULTS["jira_base"], "")
+    base = "https://example.invalid/browse/"
+    self.assertEqual(self.main("config", "set", "jira_base", " %s " % base)[1], "jira_base=%s\n" % base)
+    self.assertEqual(self.main("config", "get", "jira_base")[1], base + "\n")
+    self.assertEqual(self.main("config", "set", "jira_base", "")[1], "jira_base=\n")
+
+  def test_anything_else_is_refused(self):
+    for bad in ("example.invalid/browse", "file:///etc/", "javascript:x", "https://", "https://a b/",
+                "https://a/\x1b[2J"):
+      code, _, err = self.main("config", "set", "jira_base", bad)
+      self.assertEqual(code, 2, bad)
+      self.assertIn("jira_base takes the web address", err)
+
+
 STAGED = '[ -x "$HOME/bin/swd" ] && "$HOME/bin/swd" hook claude %s; true'  # the live-gate hooks
 
 

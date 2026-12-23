@@ -602,6 +602,11 @@ def _rule_jira_projects(v):
   return ",".join(items)
 
 
+def _rule_jira_base(v):
+  from . import links
+  return v.strip() if not v.strip() or links.safe(v.strip()) else None
+
+
 _BOOL = ("1/0, on/off, yes/no or true/false", _rule_bool)
 _SETTING_RULES = {
   "alerts": _BOOL, "alert_waiting": _BOOL, "alert_done": _BOOL, "alert_error": _BOOL,
@@ -617,6 +622,8 @@ _SETTING_RULES = {
   "palette": ("a path to a palette file, empty for the built-in one", _rule_palette),
   "jira_projects": ("a comma list of Jira project keys like AB,CD, empty for any key",
                     _rule_jira_projects),
+  "jira_base": ("the web address before a Jira key, like https://<your-site>.atlassian.net/browse/,"
+                " empty for no links", _rule_jira_base),
 }
 
 

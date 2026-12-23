@@ -1086,7 +1086,7 @@ class DetailTest(LayoutCase):
     self.assertEqual(text(row).rstrip(), "  links    " + gl("jira") + " AB-1979     " + gl("pr") + " #2044")
     self.assertEqual(cell_style(row, gl("jira"))[0], "info")
     self.assertEqual(cell_style(row, "AB-1979")[0], "fg")
-    self.assertEqual(cell_style(row, "AB-1979")[2], "u")
+    self.assertEqual((cell_style(row, "AB-1979")[2], row.links), ("", []))  # bare: nothing to open
     plain = self.lines(tier="plain", facts=facts)
     prow = next(l for l in plain if text(l).strip().startswith("links"))
     self.assertEqual(text(prow).rstrip(), "  links    AB-1979       PR #2044")
@@ -1110,6 +1110,37 @@ class DetailTest(LayoutCase):
     self.assertIn("#2044", text(row))
     self.assertEqual(cell_style(row, "+1")[0], "fg_mute")
     self.assertLessEqual(row.w, 62)
+
+  def test_the_key_and_the_pr_link_to_their_pages(self):
+    base, pr = "https://example.invalid/browse", "https://example.invalid/pull/2044"
+    def row(rec=None, **facts):
+      ls = self.lines(rec=dict({"pr": 2044, "pr_url": pr, "pr_jira": ["AB-1933", "CD-5"]}, **rec or {}),
+                      facts=rich_facts(**facts))
+      return next(l for l in ls if text(l).strip().startswith("links"))
+    part = lambda l, link: text(l)[link[0]:link[1]].strip()  # every glyph here is one cell
+    for b in (base, base + "/"):
+      l = row(jira_base=b)
+      self.assertEqual([u for _, _, u in l.links if "browse" in u], [base + "/AB-1933"] * 2)
+      self.assertEqual([part(l, x) for x in l.links][1::2], ["AB-1933", "#2044"])
+      self.assertEqual({u for _, _, u in l.links}, {base + "/AB-1933", pr})
+      self.assertEqual([cell_style(l, t)[2] for t in ("AB-1933", "+1", "#2044")], ["u", "", "u"])
+    for b in (None, "", "file:///tmp/", "example.invalid", "javascript:x//", 5):
+      self.assertEqual({u for _, _, u in row(jira_base=b).links}, {pr}, b)
+    for bad in (None, "file:///x", "https://x/\x1b[2J", 7):
+      self.assertEqual(row({"pr_url": bad}).links, [], bad)
+
+  def test_a_pr_number_from_elsewhere_does_not_get_the_records_page(self):
+    ls = self.lines(rec={"pr": 3, "pr_url": "https://example.invalid/pull/3"}, facts=rich_facts(git={"1": {"pr": 4}}))
+    self.assertEqual(next(l for l in ls if text(l).strip().startswith("links")).links, [])
+
+  def test_the_drill_in_heading_links_too(self):
+    ctx = detail_ctx(records=[rich(pr=2044, pr_url="https://example.invalid/pull/2044", jira="AB-1")],
+                     facts=rich_facts(jira_base="https://example.invalid/browse/"))
+    top, sub = layout.panel_head(ctx, "1", back=True, w=62)
+    self.assertEqual(top.links, [])
+    self.assertEqual([text(sub)[a:b].strip() for a, b, _ in sub.links][1::2], ["AB-1", "#2044"])
+    self.assertEqual({u for _, _, u in sub.links},
+                     {"https://example.invalid/browse/AB-1", "https://example.invalid/pull/2044"})
 
   def compact(self, w=56, h=24, **kw):
     ctx = detail_ctx(records=[rich(**kw.pop("rec", {}))], facts=kw.pop("facts", rich_facts()), **kw)

@@ -27,7 +27,8 @@ None open.
 
 ## Features
 
-- [ ] O1, clickable links: Jira keys and the PR show but cannot be clicked. A hyperlink field in `ui/cells.py`, OSC 8 output in the CLI (tmux needs `hyperlinks` in `terminal-features`), click-to-open in the popup (`open` on macOS, `xdg-open` on Linux) and a `jira_base` setting (default unset: bare key; for example `https://<your-site>.atlassian.net/browse/<KEY>`). `pr_url` is already stored
+- [x] O1, clickable links: Jira keys (with `jira_base` set) and PRs are OSC 8 hyperlinks, and a click opens them or, over SSH, copies them.
+  - not checked: a tap from a phone, and `xdg-open` on a real Linux desktop or WSL
 - [ ] O2, lazy roadmap: call haiku only once a chat's detail is opened, plus a key to force a plan or summary for one session (this covers the on-demand "where is this at?" estimate). Open: what counts as "opened" (selected row, drill-in or pane focus), roadmap only or also a one-line summary, and how stats show the saving
 - [ ] O4, faces picker (deferred): the `faces` chip is a static label. Build a per-repo species picker saved to `faces.json`, or hide the chip until then
 - [ ] O5, popup fit-to-content (on hold): tmux cannot resize an open popup, so a `swd popup-size` subcommand would size it before `display-popup`

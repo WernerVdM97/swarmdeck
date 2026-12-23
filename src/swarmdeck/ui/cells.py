@@ -8,6 +8,9 @@ Colours are palette names (None = terminal default), resolved through `swarmdeck
 only when rendering. Flags are letters on a run (b bold, d dim, i italic, u underline,
 k blink, r reverse, s strikethrough) and a bitmask on a cell.
 
+A link is a web address on part of a Line and on the cells it covers. `to_ansi` prints it as an
+OSC 8 hyperlink and the app opens the one on the cell that was clicked.
+
 Widths are terminal cells (`glyphs.cell_width`): East Asian W/F 2, marks 0, rest 1.
 """
 import math
@@ -15,7 +18,7 @@ import re
 import unicodedata
 from collections import namedtuple
 
-from swarmdeck import palette
+from swarmdeck import links, palette
 from swarmdeck.ui.glyphs import cell_width
 
 BOLD, DIM, ITALIC, UNDERLINE, BLINK, REVERSE, STRIKE = 1, 2, 4, 8, 16, 32, 64
@@ -29,7 +32,7 @@ CONT = ""  # char of the second cell of a wide glyph
 ELLIPSIS = "\u2026"
 _DEFAULT_FG, _DEFAULT_BG = "39", "49"
 
-Cell = namedtuple("Cell", "ch fg bg fl")
+Cell = namedtuple("Cell", "ch fg bg fl link", defaults=(None,))
 
 
 def flags_of(flags):
@@ -69,25 +72,31 @@ def fit(s, n, align="l"):
 
 
 class Line:
-  """Runs of (text, fg, bg, flags) with a running width; `bg` fills runs that have none."""
+  """Runs of (text, fg, bg, flags) with a running width; `bg` fills runs that have none.
+  links: (first cell, cell after the last, url), in order."""
 
   def __init__(self, bg=None):
     self.r = []
+    self.links = []
     self.w = 0
     self.bg = bg or None
 
   def copy(self):
     n = Line(self.bg)
     n.r = list(self.r)
+    n.links = list(self.links)
     n.w = self.w
     return n
 
-  def add(self, t, fg=None, bg=None, f=""):
+  def add(self, t, fg=None, bg=None, f="", link=None):
     if t is None or t == "":
       return self
     t = str(t)
     self.r.append((t, fg or None, bg or None, f or ""))
-    self.w += cell_width(t)
+    w = cell_width(t)
+    if links.safe(link):
+      self.links.append((self.w, self.w + w, link))
+    self.w += w
     return self
 
   def sp(self, n, bg=None):
@@ -104,6 +113,7 @@ class Line:
   def cat(self, other):
     for t, fg, bg, f in other.r:
       self.r.append((t, fg, bg or other.bg, f))
+    self.links += [(self.w + a, self.w + b, url) for a, b, url in other.links]
     self.w += other.w
     return self
 
@@ -124,6 +134,7 @@ class Line:
       w = n
       break
     self.r, self.w = out, w
+    self.links = [(a, min(b, n), url) for a, b, url in self.links if a < n]
     return self
 
 
@@ -339,6 +350,11 @@ class Grid:
     cx, last = x, None
     for t, fg, bg, f in ln.r:
       cx, last = self._put(cx, y, t, fg, bg or ln.bg, flags_of(f), last)
+    if ln.links and 0 <= y < self.h:
+      row = self._rows[y]
+      for a, b, url in ln.links:
+        for i in range(max(0, x + a), min(self.w, x + b)):
+          row[i] = row[i]._replace(link=url)
     return cx
 
 
@@ -364,7 +380,8 @@ class _Resolver:
     return self._c[key]
 
   def key(self, cell):
-    return (cell.ch, self._one(cell.fg, 38, _DEFAULT_FG), self._one(cell.bg, 48, _DEFAULT_BG), cell.fl)
+    return (cell.ch, self._one(cell.fg, 38, _DEFAULT_FG), self._one(cell.bg, 48, _DEFAULT_BG), cell.fl,
+            cell.link)
 
 
 def _sgr(cur_fl, fl, cur_fg, fg, cur_bg, bg):
@@ -387,13 +404,17 @@ def _sgr(cur_fl, fl, cur_fg, fg, cur_bg, bg):
   return "\x1b[" + ";".join(params) + "m" if params else ""
 
 
+def _osc8(url):
+  return "\x1b]8;;%s\x1b\\" % (url or "")
+
+
 def to_ansi(grid, prev=None):
   """Truecolour text that paints grid: every row, or only the cells that differ from prev.
 
   Each run is placed with an absolute cursor move and styled with the smallest SGR change;
-  the output always ends in the default style. A prev of another size clears the screen first.
-  prev must be what the terminal shows: pass None after a theme change or any other redraw
-  of the screen.
+  the output always ends in the default style and outside any link. A prev of another size
+  clears the screen first. prev must be what the terminal shows: pass None after a theme change
+  or any other redraw of the screen.
   """
   clear = prev is not None and (prev.w, prev.h) != (grid.w, grid.h)
   if clear:
@@ -402,7 +423,7 @@ def to_ansi(grid, prev=None):
   out = ["\x1b[0m"] if prev is None else []
   if clear:
     out.insert(0, "\x1b[2J")
-  fg, bg, fl = _DEFAULT_FG, _DEFAULT_BG, 0
+  fg, bg, fl, link = _DEFAULT_FG, _DEFAULT_BG, 0, None
   cx = cy = None
   for y in range(grid.h):
     row = grid.row(y)
@@ -423,13 +444,17 @@ def to_ansi(grid, prev=None):
     for x in range(grid.w):
       if not changed[x] or row[x].ch == CONT:
         continue
-      ch, nfg, nbg, nfl = keys[x]
+      ch, nfg, nbg, nfl, nlink = keys[x]
       if (cx, cy) != (x, y):
         out.append("\x1b[%d;%dH" % (y + 1, x + 1))
       out.append(_sgr(fl, nfl, fg, nfg, bg, nbg))
-      fg, bg, fl = nfg, nbg, nfl
+      if nlink != link:
+        out.append(_osc8(nlink))
+      fg, bg, fl, link = nfg, nbg, nfl, nlink
       out.append(ch)
       cx, cy = x + (2 if x + 1 < grid.w and row[x + 1].ch == CONT else 1), y
+  if link:
+    out.append(_osc8(None))
   if (fg, bg, fl) != (_DEFAULT_FG, _DEFAULT_BG, 0):
     out.append("\x1b[0m")
   return "".join(out)

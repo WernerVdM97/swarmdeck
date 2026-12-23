@@ -26,6 +26,7 @@ modules provide come through `Ctx.facts`, each optional:
   estimator   {"month": 0.22, "today": 0.01, "cap": 0.05, "paused": False}
   toggles     {"est": True, "bell": True}                (footer pills; off is struck)
   jira_projects  the `jira_projects` setting ("AB,CD"): only those keys count; empty is any
+  jira_base      the `jira_base` setting: a Jira key links to its page under it; empty is no link
 
 Record fields read: id, state, state_since, ts, window, pane, cwd, repo, nogit, label,
 title, short_title, branch, worktree, progress, estimate, loop, loop_est, drift,
@@ -35,7 +36,7 @@ agent's own task list: pending, in_progress, completed) else milestones [{"label
 "status"}] (the estimator's: done, skipped, pending, followup; an old {"label", "done"}
 still reads), loop_text, drift_text, model, effort, context (%), mcp (count), tokens_in,
 tokens_out (numbers or text such as "233k"), pr_jira, prompt_jira, jira (Jira keys, see
-_jira_keys), pr.
+_jira_keys), pr, pr_url (its page).
 """
 import math
 import os
@@ -43,7 +44,7 @@ import re
 import time
 from collections import namedtuple
 
-from swarmdeck import faces, gitinfo, palette, render_tmux, state
+from swarmdeck import faces, gitinfo, links, palette, render_tmux, state
 from swarmdeck.ui import cells, glyphs
 from swarmdeck.ui.cells import Grid, L
 
@@ -246,6 +247,8 @@ class Agent(object):
     self.jira = self.jira_keys[0] if self.jira_keys else None
     pr = _nat(git.get("pr")) or _nat(rec.get("pr"))
     self.pr = pr or None
+    self.jira_url = links.jira_url(facts.get("jira_base"), self.jira)
+    self.pr_url = links.safe(rec.get("pr_url")) if self.pr == _nat(rec.get("pr")) else None
 
   def _todo_count(self):
     if not self.todos:
@@ -959,11 +962,10 @@ def _facts(ctx, a, w):
     time_left = None if ctx.nf or a.hit is None else L().add("cold", "fg")
   up = seg(_gi(ctx, "up"), "orange", a.tin) if a.tin else None
   down = seg(_gi(ctx, "down"), "orange", a.tout) if a.tout else None
-  link = lambda key, v: L().add(_gi(ctx, key), "info", None, "b").add(v, "fg", None, "u")
-  jira = link("jira", a.jira) if a.jira else None
+  jira = _link(ctx, "jira", a.jira, a.jira_url) if a.jira else None
   if jira and len(a.jira_keys) > 1:
     jira.add(" +%d" % (len(a.jira_keys) - 1), "fg_mute")
-  pr = link("pr", "#%d" % a.pr) if a.pr else None
+  pr = _link(ctx, "pr", "#%d" % a.pr, a.pr_url) if a.pr else None
   rows = []
   for label, c1, c2 in (("model", model, effort), ("context", context, mcp), ("cache", hit, time_left),
                         ("tokens", up, down), ("links", jira, pr)):
@@ -1010,18 +1012,22 @@ def _facts_compact(ctx, a, w):
   return rows
 
 
+def _link(ctx, icon, text, url):
+  """Icon and text of a Jira key or PR, underlined where a click opens it."""
+  return L().add(_gi(ctx, icon), "info", None, "b", url).add(text, "fg", None, "u" if url else "", url)
+
+
 def _links(ctx, a):
   """Jira key (+N more) and PR number, for the drill-in heading's git row."""
   l = L()
-  link = lambda key, v: L().add(_gi(ctx, key), "info", None, "b").add(v, "fg", None, "u")
   if a.jira:
-    l.cat(link("jira", a.jira))
+    l.cat(_link(ctx, "jira", a.jira, a.jira_url))
     if len(a.jira_keys) > 1:
       l.add(" +%d" % (len(a.jira_keys) - 1), "fg_mute")
   if a.pr:
     if l.w:
       l.add(" \u00b7 ", "fg_faint")
-    l.cat(link("pr", "#%d" % a.pr))
+    l.cat(_link(ctx, "pr", "#%d" % a.pr, a.pr_url))
   return l
 
 
