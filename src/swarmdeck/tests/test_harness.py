@@ -15,7 +15,7 @@ from .test_app import rec
 from .tmuxharness import ServerBase, tmux
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEUTRAL = ("reap.py", "shown.py", "stopper.py", "ui/confirm.py", "ui/lifecycle.py")
+NEUTRAL = ("reap.py", "shown.py", "stopper.py", "facelist.py", "faces.py", "ui/confirm.py", "ui/lifecycle.py")
 
 
 def tearDownModule():
@@ -77,6 +77,7 @@ class InterfaceTest(unittest.TestCase):
   def test_a_harness_without_an_adapter_can_do_nothing(self):
     for r in ({"source": "pi", "bg": "x"}, {}, {"source": None}, {"source": ["claude"]}, {"source": "harness_claude"}):
       a = harness.of(r)
+      self.assertIsNone(a.folders())
       self.assertEqual((a.sessions(), a.can_stop(r), a.attach(r), a.processes(), a.left([r], {}, None),
                         a.settle([r], {}, None)), (None, False, False, None, set(), False))
       ok, why = a.stop(r)
@@ -97,6 +98,7 @@ class InterfaceTest(unittest.TestCase):
         src = f.read()
       self.assertNotIn("bg_claude", src, name)
       self.assertNotIn("harness_claude", src, name)
+      self.assertNotIn("folders_claude", src, name)
       if name in NEUTRAL:  # the others have help and wiring that do name one
         self.assertNotIn("claude", src.lower(), name)
 
@@ -113,6 +115,16 @@ class InterfaceTest(unittest.TestCase):
     self.fake.listed = [session("a")]
     with mock.patch.dict(harness.ADAPTERS, {"broken": Broken(), "mute": harness.Harness()}):
       self.assertEqual([r["id"] for r in harness.exited()], ["a"])
+
+  def test_the_folders_of_every_harness(self):
+    folder = harness.Folder("/w/pear", 5.0, "a")
+
+    class Broken(harness.Harness):
+      def folders(self):
+        raise RuntimeError("boom")
+    self.fake.folders = lambda: [folder]
+    with mock.patch.dict(harness.ADAPTERS, {"broken": Broken(), "mute": harness.Harness()}):
+      self.assertEqual(harness.folders(), [folder])
 
   def test_enter_opens_a_session_through_its_adapter(self):
     self.assertTrue(app.jump(bg("a"), popup=True))

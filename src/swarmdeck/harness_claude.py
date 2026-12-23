@@ -1,5 +1,6 @@
-"""Claude Code behind the interface of harness.py. How it is done is in bg_claude.py."""
-from . import bg_claude
+"""Claude Code behind the interface of harness.py. How it is done is in bg_claude.py and
+folders_claude.py."""
+from . import bg_claude, folders_claude
 from .harness import Harness
 
 
@@ -9,6 +10,9 @@ class Claude(Harness):
 
   def sessions(self):
     return bg_claude.sessions()
+
+  def folders(self):
+    return folders_claude.folders()
 
   def can_stop(self, rec):
     return bg_claude.can_stop(rec)

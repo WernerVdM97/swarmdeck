@@ -100,12 +100,44 @@ STRUCT = {
   "select": "\u258c",
 }
 
-# nerd-tier faces, one per repo (ux.md I1), in pool order
-SPECIES = (
-  ("robot", "\U000F06A9"), ("invader", "\U000F0BC9"), ("alien", "\U000F089A"),
-  ("ghost", "\U000F02A0"), ("pacman", "\U000F0BAF"), ("ufo", "\U000F10C4"),
-  ("jellyfish", "\U000F0F01"), ("owl", "\U000F03D2"),
+# nerd-tier faces, one per repo (ux.md I1): sets of (name, glyph), in the order they are dealt.
+# faces.json holds the names, so a name never changes; no two faces share a name or a glyph
+SETS = (
+  ("arcade", (
+    ("robot", "\U000F06A9"), ("invader", "\U000F0BC9"), ("alien", "\U000F089A"),
+    ("ghost", "\U000F02A0"), ("pacman", "\U000F0BAF"), ("ufo", "\U000F10C4"),
+    ("jellyfish", "\U000F0F01"), ("owl", "\U000F03D2"), ("controller", "\U000F0B82"),
+    ("sword", "\U000F04E5"), ("crown", "\U000F01A5"), ("skull", "\U000F068C"),
+  )),
+  ("critters", (
+    ("cat", "\U000F011B"), ("dog", "\U000F0A43"), ("rabbit", "\U000F0907"),
+    ("turtle", "\U000F0CD7"), ("fish", "\U000F023A"), ("bird", "\U000F15C6"),
+    ("penguin", "\U000F0EC0"), ("duck", "\U000F01E5"), ("panda", "\U000F03DA"),
+    ("koala", "\U000F173F"), ("bee", "\U000F0FA1"), ("ladybug", "\U000F082D"),
+    ("spider", "\U000F11EA"), ("elephant", "\U000F07C6"),
+  )),
+  ("harvest", (
+    ("apple", "\U000F025B"), ("cherries", "\U000F1042"), ("citrus", "\U000F1043"),
+    ("grapes", "\U000F1044"), ("pineapple", "\U000F1046"), ("watermelon", "\U000F1047"),
+    ("pear", "\U000F1A0E"), ("carrot", "\U000F010F"), ("mushroom", "\U000F07DF"),
+    ("chili", "\U000F07B4"), ("corn", "\U000F07B8"), ("sprout", "\U000F0E66"),
+    ("leaf", "\U000F032A"), ("cactus", "\U000F0DB5"),
+  )),
+  ("cosmos", (
+    ("rocket", "\U000F14DE"), ("moon", "\U000F0F65"), ("sun", "\U000F05A8"),
+    ("earth", "\U000F01E7"), ("meteor", "\U000F0629"), ("telescope", "\U000F0B4E"),
+    ("satellite", "\U000F0471"), ("comet", "\U000F1741"), ("orbit", "\U000F0018"),
+    ("atom", "\U000F0768"), ("saucer", "\U000F10C5"), ("station", "\U000F1383"),
+  )),
+  ("shapes", (
+    ("circle", "\U000F012F"), ("square", "\U000F0764"), ("triangle", "\U000F0536"),
+    ("rhombus", "\U000F070B"), ("hexagon", "\U000F02D8"), ("pentagon", "\U000F0701"),
+    ("octagon", "\U000F03C3"), ("star", "\U000F04CE"), ("heart", "\U000F02D1"),
+    ("club", "\U000F08CE"), ("spade", "\U000F08D1"), ("shield", "\U000F0498"),
+  )),
 )
+SPECIES = tuple(face for _, faces in SETS for face in faces)
+ORIGINAL = tuple(name for name, _ in SPECIES[:8])  # the only faces there were before the sets
 
 # plain-tier faces: Greek letters no Latin letter imitates, and the letter a repo name
 # sounds like (first matching character of the name)

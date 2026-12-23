@@ -128,11 +128,15 @@ class NerdTierTest(FacesCase):
     got = [faces.species("repo%d" % i) for i in range(8)]
     self.assertEqual(len(set(got)), 8)
 
-  def test_exhausted_pool_reuses_the_least_used_species(self):
-    for i in range(8):
+  def test_a_used_up_set_is_followed_by_the_others(self):
+    got = [faces.species("repo%d" % i) for i in range(len(glyphs.SPECIES))]
+    self.assertEqual(got, [n for n, _ in glyphs.SPECIES])
+
+  def test_only_when_every_set_is_used_up_the_least_used_repeats(self):
+    for i in range(len(glyphs.SPECIES)):
       faces.species("repo%d" % i)
-    self.assertEqual(faces.species("repo8"), "robot")
-    self.assertEqual(faces.species("repo9"), "invader")
+    self.assertEqual(faces.species("late0"), "robot")
+    self.assertEqual(faces.species("late1"), "invader")
 
   def test_no_repo_is_the_first_species(self):
     self.assertEqual(faces.face(None, "nerd"), "\U000F06A9")
@@ -156,6 +160,7 @@ class StabilityTest(FacesCase):
     self.assertEqual(self.saved(), {
       "greek": {"devtools": DELTA, "acmepc": PI},
       "species": {"devtools": "robot", "acmepc": "invader"},
+      "set": "arcade",
     })
 
   def test_face_on_disk_wins_over_a_fresh_assignment(self):
@@ -310,6 +315,214 @@ class FreeFaceTest(FacesCase):
 
   def test_for_agent_prefers_the_repo(self):
     self.assertEqual(faces.for_agent("r0", "x", glyphs.PLAIN), faces.greek("r0"))
+
+
+CARROT, OWL = dict(glyphs.SPECIES)["carrot"], dict(glyphs.SPECIES)["owl"]
+SETS = {name: [n for n, _ in members] for name, members in glyphs.SETS}
+
+
+def repos(*names):
+  return [("repo", n) for n in names]
+
+
+class SetsTest(FacesCase):
+  def test_a_saved_face_of_any_set_survives_the_next_deal(self):
+    self.write(json.dumps({"species": {"a": "carrot"}, "greek": {"a": PI}}))
+    self.assertEqual(faces.species("b"), "robot")
+    self.assertEqual(faces.species("a"), "carrot")
+    self.assertEqual(self.saved()["species"], {"a": "carrot", "b": "robot"})
+    self.assertEqual(faces.face("a", "nerd"), CARROT)
+
+  def test_what_this_version_does_not_know_stays_in_the_file(self):
+    old = {"species": {"a": "dragon", "b": 7}, "greek": {"a": "q"}, "later": {"x": [1]},
+           "dirs": {"/n": {"species": "dragon", "greek": PI, "mood": "good"}}}
+    self.write(json.dumps(old))
+    self.assertEqual(faces.species("c"), "robot")  # nor does it raise
+    now = self.saved()
+    self.assertEqual(now["species"], {"a": "dragon", "c": "robot"})
+    self.assertEqual((now["greek"]["a"], now["later"], now["dirs"]), ("q", {"x": [1]}, old["dirs"]))
+
+  def test_an_agent_with_a_face_of_a_later_set_draws_it(self):
+    self.assertEqual(faces.pinned({"species": "carrot", "greek": PI}, "nerd"), CARROT)
+    self.assertIsNone(faces.pinned({"species": "dragon", "greek": PI}, "nerd"))
+
+  def test_new_repos_take_from_the_chosen_set_then_from_the_others(self):
+    faces.species("old")
+    faces.choose_set("harvest")
+    got = [faces.species("r%d" % i) for i in range(16)]
+    self.assertEqual(got, SETS["harvest"] + ["invader", "alien"])
+    self.assertEqual(faces.species("old"), "robot")
+
+  def test_an_unknown_set_reads_as_the_first_and_stays(self):
+    self.write(json.dumps({"species": {}, "greek": {}, "set": "later"}))
+    self.assertEqual(faces.species("a"), "robot")
+    self.assertEqual(self.saved()["set"], "later")
+    with self.assertRaises(ValueError):
+      faces.choose_set("later")
+
+  def test_a_face_the_user_gave_is_taken_and_may_be_a_repeat(self):
+    faces.adopt([(r, None) for r in repos("a", "b")])
+    faces.choose(("repo", "b"), {"species": "robot"})
+    self.assertEqual([faces.species(r) for r in ("a", "b", "c")], ["robot", "robot", "invader"])
+    faces.choose(("repo", "new"), {"species": "alien", "greek": OMEGA})
+    self.assertEqual((faces.species("new"), faces.greek("new")), ("alien", OMEGA))
+    self.assertEqual(faces.species("d"), "ghost")
+
+  def test_an_unknown_pick_is_not_saved(self):
+    faces.choose(("repo", "a"), {"species": "dragon", "greek": "q"})
+    self.assertFalse(os.path.exists(self.path))
+
+
+class DealTest(FacesCase):
+  def state(self, **species):
+    self.write(json.dumps({"species": species, "greek": {r: DELTA for r in species}, "set": "arcade"}))
+
+  def test_it_ends_every_repeat(self):
+    self.state(a="owl", b="owl", c="owl", d="robot")
+    refs = repos("a", "b", "c", "d")
+    self.assertEqual(faces.plan_deal(refs, "species"), (2, 2))
+    faces.deal(refs, "species")
+    self.assertEqual(self.saved()["species"], {"a": "owl", "b": "invader", "c": "alien", "d": "robot"})
+    self.assertEqual(faces.plan_deal(refs, "species"), (0, 4))
+    self.assertEqual(set(self.saved()["greek"].values()), {DELTA})
+
+  def test_it_moves_every_repo_to_the_chosen_set(self):
+    self.state(a="owl", b="corn", c="robot", gone="ghost")
+    faces.choose_set("harvest")
+    faces.deal(repos("a", "b", "c"), "species")  # and to what is not listed, last
+    self.assertEqual(self.saved()["species"], {"a": "apple", "b": "corn", "c": "cherries", "gone": "citrus"})
+
+  def test_the_first_repos_get_the_chosen_set_when_it_is_too_small(self):
+    names = ["r%02d" % i for i in range(20)]
+    self.state(**dict({n: "robot" for n in names}, r19="apple", r18="cat"))
+    faces.choose_set("harvest")
+    faces.deal(repos(*names), "species")
+    got = self.saved()["species"]
+    self.assertEqual({got[n] for n in names[:14]}, set(SETS["harvest"]))
+    self.assertEqual(len(set(got.values())), 20)
+    self.assertEqual(got["r18"], "cat")
+
+  def test_repeats_only_when_there_are_more_repos_than_glyphs(self):
+    names = ["r%02d" % i for i in range(70)]
+    self.state(**{n: "owl" for n in names})
+    faces.deal(repos(*names), "species")
+    got = [self.saved()["species"][n] for n in names]
+    self.assertEqual(len(set(got[:64])), 64)
+    self.assertEqual(max(got.count(g) for g in got), 2)
+
+  def test_letters(self):
+    self.state(devtools="owl", dash="owl", pear="owl")
+    faces.deal(repos("dash", "devtools", "pear"), "greek")
+    self.assertEqual(self.saved()["greek"], {"dash": DELTA, "devtools": THETA, "pear": PI})
+    self.assertEqual(set(self.saved()["species"].values()), {"owl"})
+
+  def test_folders_and_the_group_are_dealt_too(self):
+    self.state(a="owl")
+    faces.adopt([(("dir", "/n"), {"species": "owl", "greek": PI})])
+    faces.group("/papers")
+    faces.choose(faces.OTHER, {"species": "owl"})
+    faces.deal([("dir", "/n"), ("repo", "a"), faces.OTHER], "species")
+    s = self.saved()
+    self.assertEqual((s["dirs"]["/n"]["species"], s["species"]["a"], s["other"]["species"]), ("owl", "robot", "invader"))
+
+
+class FolderTest(FacesCase):
+  """Folders outside git: what the user saves for them wins over what their agents carry."""
+  PIN = {"species": "ghost", "greek": PI}
+
+  def agent(self, home, id="x"):
+    return {"id": id, "home": home, "face": dict(self.PIN)}
+
+  def test_a_saved_face_reaches_the_agents_there(self):
+    self.assertEqual(faces.of(self.agent("/n"), "nerd"), faces.drawn(self.PIN, "nerd"))
+    faces.choose(("dir", "/n"), {"species": "carrot"})
+    self.assertEqual(faces.of(self.agent("/n"), "nerd"), CARROT)
+    self.assertEqual(faces.of(self.agent("/n"), "plain"), PI)  # the letter was not chosen
+    self.assertEqual(faces.of(self.agent("/n/sub"), "nerd"), faces.drawn(self.PIN, "nerd"))
+
+  def test_the_group_covers_everything_below_it(self):
+    faces.choose(("dir", "/papers/a"), {"species": "owl", "greek": DELTA})
+    faces.group("/papers/a")
+    faces.group("/papers")
+    faces.group("/papers/b")
+    self.assertEqual(self.saved()["other"]["dirs"], ["/papers"])
+    faces.choose(faces.OTHER, {"species": "carrot"})
+    for home in ("/papers", "/papers/a", "/papers/a/b"):
+      self.assertEqual(faces.of(self.agent(home), "nerd"), CARROT, home)
+    self.assertNotEqual(faces.of(self.agent("/papers2"), "nerd"), CARROT)
+    self.assertEqual(faces.of({"id": "y", "home": "/papers/r", "face": {"repo": "r"}}, "nerd"),
+                     faces.face("r", "nerd"))  # a repo below it keeps its own
+    faces.ungroup("/papers")
+    self.assertEqual(faces.of(self.agent("/papers/a"), "nerd"), OWL)
+    self.assertNotIn("other", self.saved())
+
+  def test_a_group_at_the_root_covers_all(self):
+    faces.group("/")
+    self.assertTrue(faces.Book().grouped("/anything"))
+
+  def test_a_new_group_takes_a_free_face(self):
+    taken = {faces.species("r%d" % i) for i in range(5)}
+    faces.group("/papers")
+    self.assertNotIn(self.saved()["other"]["species"], taken)
+
+  def test_a_repo_does_not_take_a_saved_folders_face(self):
+    faces.choose(("dir", "/n"), {"species": "robot", "greek": PI})
+    self.assertEqual((faces.species("p"), faces.greek("p")), ("invader", DELTA))
+
+  def test_hiding_changes_no_face(self):
+    before = faces.of(self.agent("/n"), "nerd")
+    faces.hide("/n")
+    self.assertEqual(faces.Book().hidden, {"/n"})
+    self.assertEqual(faces.of(self.agent("/n"), "nerd"), before)
+    faces.hide("/n", False)
+    self.assertEqual(faces.Book().hidden, set())
+
+  def test_adopting_keeps_what_the_agents_there_show(self):
+    faces.species("a")
+    faces.adopt([(("repo", "a"), None), (("dir", "/n"), self.PIN), (("dir", "/m"), None), (("repo", "b"), None)])
+    s = self.saved()
+    self.assertEqual(s["dirs"]["/n"], self.PIN)
+    self.assertEqual(len(set(s["species"].values()) | {f["species"] for f in s["dirs"].values()}), 4)
+
+
+class UpgradeTest(FacesCase):
+  """A faces.json from before the sets: eight species, repeats, no `set`."""
+  FULL = {"r%d" % i: n for i, n in enumerate(glyphs.ORIGINAL)}
+
+  def old_rule(self, path):
+    return glyphs.ORIGINAL[faces._crc(path) % 8]
+
+  def test_repeats_stay_and_new_repos_get_free_ones(self):
+    species = dict(self.FULL, x="owl", y="owl")
+    self.write(json.dumps({"species": species, "greek": {r: DELTA for r in species}}))
+    self.assertEqual({r: faces.species(r) for r in species}, species)
+    self.assertEqual(faces.species("fresh"), "controller")
+    self.assertEqual({r: v for r, v in self.saved()["species"].items() if r != "fresh"}, species)
+
+  def test_a_folder_keeps_the_repeat_it_got_from_the_old_rule(self):
+    self.write(json.dumps({"species": self.FULL, "greek": {}}))
+    self.assertTrue(faces.from_before_the_sets())
+    pin = {"species": "ufo", "greek": PI}
+    faces.settle([("/n", None), ("/live", pin)])
+    self.assertFalse(faces.from_before_the_sets())
+    self.assertEqual(faces.folder("/n")["species"], self.old_rule("/n"))
+    self.assertEqual(faces.folder("/live"), pin)
+    self.assertNotIn(faces.folder("/new")["species"], glyphs.ORIGINAL)
+    faces.settle([("/late", None)])  # once
+    self.assertNotIn("/late", self.saved()["dirs"])
+
+  def test_while_there_are_free_ones_nothing_needs_keeping(self):
+    self.write(json.dumps({"species": {"a": self.old_rule("/n")}, "greek": {}}))
+    before = faces.pick("/n")
+    faces.settle([("/n", None)])
+    self.assertNotIn("dirs", self.saved())
+    self.assertEqual(faces.pick("/n"), before)
+    self.assertIn(before["species"], glyphs.ORIGINAL)
+
+  def test_a_new_file_needs_no_upgrade(self):
+    self.assertFalse(faces.from_before_the_sets())
+    faces.species("a")
+    self.assertFalse(faces.from_before_the_sets())
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 Set at the agent's first event and never moved by a `cd`, a resume or a compaction. On the
 record: `home`, the folder, and `face`, which is {"repo": name} for that repo's face or the
 faces picked for a folder outside git ({"species", "greek"}), so later allocations cannot
-change it. An agent that has not said where it runs gets a pick until its first cwd.
+change it; only a face the user gives the repo or the folder does (faces.py). An agent that has not said where it runs gets a pick until its first cwd.
 """
 import os
 
@@ -37,10 +37,16 @@ def _face(home):
   repo = gitinfo.repo_name(home)
   if repo:
     return {"repo": repo}
+  from . import facelist, faces
+  facelist.settle()
   # an agent already there: its face may have gone to a repo since
-  return next((r["face"] for r in store.load_all()
-               if r.get("home") == home and isinstance(r.get("face"), dict) and "repo" not in r["face"]),
-              None) or _pick(home)
+  return faces.folder(home, folder_pin(home, store.load_all()))
+
+
+def folder_pin(home, records):
+  """The face an agent started in this folder outside git has on its record, or None."""
+  return next((r["face"] for r in records if r.get("home") == home and isinstance(r.get("face"), dict)
+               and "repo" not in r["face"]), None)
 
 
 def _pick(key):

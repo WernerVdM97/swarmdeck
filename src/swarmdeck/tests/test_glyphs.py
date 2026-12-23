@@ -258,14 +258,29 @@ class GreekTest(unittest.TestCase):
 
 
 class SpeciesTest(unittest.TestCase):
-  def test_pool_order_and_names(self):
-    # ux.md round 2: robot, invader, alien, ghost, pac-man, ufo, jellyfish, owl
-    self.assertEqual([n for n, _ in glyphs.SPECIES],
-                     ["robot", "invader", "alien", "ghost", "pacman", "ufo", "jellyfish", "owl"])
+  def test_the_first_eight_keep_their_names_order_and_glyphs(self):
+    # ux.md round 2; every faces.json from before the sets holds these names
+    want = [("robot", 0xF06A9), ("invader", 0xF0BC9), ("alien", 0xF089A), ("ghost", 0xF02A0),
+            ("pacman", 0xF0BAF), ("ufo", 0xF10C4), ("jellyfish", 0xF0F01), ("owl", 0xF03D2)]
+    self.assertEqual([(n, ord(g)) for n, g in glyphs.SPECIES[:8]], want)
+    self.assertEqual(glyphs.ORIGINAL, tuple(n for n, _ in want))
 
-  def test_codepoints(self):
-    want = [0xF06A9, 0xF0BC9, 0xF089A, 0xF02A0, 0xF0BAF, 0xF10C4, 0xF0F01, 0xF03D2]
-    self.assertEqual([ord(g) for _, g in glyphs.SPECIES], want)
+  def test_the_sets(self):
+    self.assertEqual([(n, len(f)) for n, f in glyphs.SETS],
+                     [("arcade", 12), ("critters", 14), ("harvest", 14), ("cosmos", 12), ("shapes", 12)])
+    self.assertEqual(len(glyphs.SPECIES), 64)
+
+  def test_names_and_glyphs_are_unique(self):
+    names, chars = zip(*glyphs.SPECIES)
+    self.assertEqual(len(set(names)), len(names))
+    self.assertEqual(len(set(chars)), len(chars))
+
+  def test_each_is_one_nerd_font_cell_and_no_state(self):
+    taken = set(glyphs.STATE_GLYPH["nerd"].values()) | set(glyphs.MILESTONE["nerd"].values())
+    taken |= {v[0] for v in glyphs.GLYPHS.values()} - {glyphs.GLYPHS["swd"][0]}  # the invader
+    for name, g in glyphs.SPECIES:
+      self.assertEqual((len(g), glyphs.cell_width(g), is_pua(g)), (1, 1, True), name)
+      self.assertNotIn(g, taken, name)
 
   def test_invader_is_the_swd_glyph(self):
     self.assertEqual(dict(glyphs.SPECIES)["invader"], glyphs.GLYPHS["swd"][0])

@@ -15,6 +15,10 @@ ADAPTERS = {"claude": "harness_claude"}
 # seconds); fields: more record fields that the adapter wants to see again
 Session = namedtuple("Session", "id bg alive title cwd since fields")
 
+# A folder the harness has run agents in. last: when (epoch seconds), agent: the id of the agent
+# that ran there last, as its events carry it; None when it does not know
+Folder = namedtuple("Folder", "path last agent")
+
 
 class Harness(object):
   source = None
@@ -22,6 +26,11 @@ class Harness(object):
 
   def sessions(self):
     """Its background sessions, or None when it cannot say. May take seconds."""
+    return None
+
+  def folders(self):
+    """Folder tuples for where its agents have run, or None when it cannot say. Quick: the picker
+    waits for it. From folder names and paths only, never from what was said."""
     return None
 
   def can_stop(self, rec):
@@ -86,4 +95,16 @@ def exited():
       continue
     out += [dict(s.fields or {}, id=s.id, bg=s.bg, source=source, title=s.title, cwd=s.cwd, ts=s.since,
                  state="idle", state_since=s.since, exited=True) for s in found if not s.alive]
+  return out
+
+
+def folders():
+  """Where the agents of every harness have run: [Folder], in no order. The same path may come
+  from more than one."""
+  out = []
+  for source in ADAPTERS:
+    try:
+      out += _adapter(source).folders() or []
+    except Exception:
+      continue
   return out

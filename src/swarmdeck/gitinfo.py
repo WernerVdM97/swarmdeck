@@ -175,13 +175,33 @@ def _on_disk(cwd):
   head = _read_head(git_dir) if top is not None else None
   if head is None:
     return _blank()
-  common = git_dir
+  common = _common(git_dir)
+  return _describe(top, common, common != git_dir, head)
+
+
+def _common(git_dir):
   try:
     with open(os.path.join(git_dir, "commondir"), "r", encoding="utf-8") as f:
-      common = os.path.normpath(os.path.join(git_dir, f.read(4096).strip()))
+      return os.path.normpath(os.path.join(git_dir, f.read(4096).strip()))
   except (OSError, ValueError):
-    pass
-  return _describe(top, common, common != git_dir, head)
+    return git_dir
+
+
+def place(cwd):
+  """(repo, the folder that holds its git dir) from the files alone, or (None, None) outside git.
+  With worktrees beside a bare `.git` that is the folder around them all. The folder is None for
+  a submodule, which sits inside another repo. Never raises."""
+  try:
+    repo = _name_on_disk(cwd) if os.path.isabs(cwd) else None
+    if not repo:
+      return None, None
+    top, git_dir = _governing(cwd)
+    common = _common(git_dir)
+    if os.path.basename(common).startswith("."):
+      return repo, os.path.dirname(common)
+    return repo, common if common.endswith(".git") else None
+  except Exception:
+    return None, None
 
 
 def _describe(top, common, linked, head):

@@ -474,7 +474,7 @@ def alert_face(alert, persist=True):
   if alert.pin:
     try:
       from swarmdeck import faces
-      face = faces.pinned(alert.pin, "plain")
+      face = faces.pinned(alert.pin, "plain", alert.home)
       if face:
         return face
     except Exception:
