@@ -508,6 +508,13 @@ def cmd_prtitle(args):
     return 1
 
 
+def cmd_stop_confirmed(args):
+  if args:
+    raise Usage("stop-confirmed takes no arguments; stop a session with `s` in the dashboard")
+  from . import stopper
+  return stopper.run()
+
+
 def cmd_dash(args):
   from .ui import app
   return app.main(args)
@@ -942,7 +949,7 @@ def cmd_doctor(args):
 _COMMANDS = {"ls": cmd_ls, "clear": cmd_clear, "tick": cmd_tick, "seen": cmd_seen,
              "alert": cmd_alert, "dash": cmd_dash, "estimate": cmd_estimate, "stats": cmd_stats,
              "config": cmd_config, "doctor": cmd_doctor, "prtitle": cmd_prtitle,
-             "setup": cmd_setup, "integration": cmd_integration}
+             "setup": cmd_setup, "integration": cmd_integration, "stop-confirmed": cmd_stop_confirmed}
 _HELP = {"dash": DASH_HELP, "estimate": ESTIMATE_HELP, "statusline": STATUSLINE_HELP,
          "stats": STATS_HELP, "doctor": DOCTOR_HELP, "setup": SETUP_HELP,
          "integration": INTEGRATION_HELP}

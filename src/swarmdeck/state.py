@@ -63,7 +63,8 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
-                       "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at"])
+                       "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at",
+                       "heard_at", "start_at"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
@@ -134,7 +135,8 @@ def apply_event(rec, ev):
   status: applied | stale (older than stored ts) | ignored | gone (end event).
   An end event leaves a tombstone {id, state: "gone", ts} so late events are
   dropped as stale; only a newer spawn revives it.
-  Input records are never mutated; a dropped or ignored event returns rec as is.
+  Input records are never mutated; a dropped or ignored event returns rec as is, except that an
+  ignored spawn notes when it came.
   Raises ValueError on a missing id or event, or a non-finite ts.
   """
   agent_id = ev.get("id")
@@ -162,6 +164,8 @@ def apply_event(rec, ev):
     return "ignored", rec
   to, allowed = rule
   if cur is not None and allowed is not _ANY and cur not in allowed:
+    if name == "spawn":  # resumed: its state stays, but it is alive (see _superseded)
+      return "ignored", dict(rec, heard_at=ts, start_at=ts)
     return "ignored", rec
   if name == "compact_end":
     # only ends a compaction we know about; a late one after a prompt is stale
@@ -195,6 +199,10 @@ def apply_event(rec, ev):
     for k in PANE_KEYS:
       r.pop(k, None)
   r["ts"] = ts
+  if name != "seen":  # `ts` is also when the user looked; these two are the agent's own
+    r["heard_at"] = ts
+  if name == "spawn":
+    r["start_at"] = ts
   if cur != to:
     r["state_since"] = ts
     r.pop("alert_held", None)
@@ -500,19 +508,28 @@ def plan_reap(records, alive_pids=None, live_panes=None, old_server=()):
   return out
 
 
+def _replaced(r, by):
+  """Whether `by` took the place of r in their pane: it was heard from after r was, and did not
+  start before it. In doubt (a tie, a record from before these were kept) it did not."""
+  heard, last = by.get("heard_at"), r.get("heard_at", r["ts"])  # ts: r was not heard from later
+  if not finite_number(heard) or not finite_number(last) or heard <= last:
+    return False
+  mine, its = r.get("start_at"), by.get("start_at")
+  return mine is None or finite_number(mine) and finite_number(its) and its > mine
+
+
 def _superseded(tops, live_panes):
-  """Ids of top-level agents whose pane shows a newer one. A second live process in the pane is an
-  agent of its own, and a background session outlives its pane."""
+  """Ids of top-level agents that a newer one replaced in their pane. A second live process in the
+  pane is an agent of its own, and a background session comes and goes there."""
   by_pane = {}
   for r in tops:
-    if r.get("pane") in live_panes and not _headless(r):
+    if r.get("pane") in live_panes and not _headless(r) and not r.get("bg"):
       by_pane.setdefault(r["pane"], []).append(r)
   out = set()
   for rs in by_pane.values():
-    newest = max(enumerate(rs), key=lambda x: (x[1]["ts"], x[0]))[1]
     for r in rs:
       pid = coerce_pid(r.get("pid"))
-      if r is not newest and not r.get("bg") and (not pid or pid == coerce_pid(newest.get("pid"))):
+      if any(_replaced(r, by) for by in rs if not pid or pid == coerce_pid(by.get("pid"))):
         out.add(r["id"])
   return out
 

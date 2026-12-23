@@ -158,16 +158,39 @@ def repo_name(cwd):
 
 
 def _name_on_disk(cwd):
+  return _on_disk(cwd)["repo"]
+
+
+def on_disk(cwd):
+  """`facts` read from the files alone, without git and without the cache: for the many folders
+  that are only listed. Never raises."""
+  try:
+    return _on_disk(cwd) if os.path.isabs(cwd) else _blank()
+  except Exception:
+    return _blank()
+
+
+def _on_disk(cwd):
   top, git_dir = _governing(cwd)
-  if top is None or _read_head(git_dir) is None:
-    return None
+  head = _read_head(git_dir) if top is not None else None
+  if head is None:
+    return _blank()
   common = git_dir
   try:
     with open(os.path.join(git_dir, "commondir"), "r", encoding="utf-8") as f:
       common = os.path.normpath(os.path.join(git_dir, f.read(4096).strip()))
   except (OSError, ValueError):
     pass
-  return _repo_name(common, top, common != git_dir)
+  return _describe(top, common, common != git_dir, head)
+
+
+def _describe(top, common, linked, head):
+  out = _blank()
+  out["repo"] = _repo_name(common, top, linked)
+  out["branch"] = _branch_of(head)
+  out["worktree"] = os.path.basename(top) if linked else None
+  out["jira"] = parse_jira(out["branch"]) if head.startswith("ref:") else None
+  return out
 
 
 def _env():
@@ -198,13 +221,7 @@ def _probe(cwd):
   if head is None:
     return None
   linked = os.path.normcase(common) != os.path.normcase(git_dir)
-  branch = _branch_of(head)
-  facts = _blank()
-  facts["repo"] = _repo_name(common, top, linked)
-  facts["branch"] = branch
-  facts["worktree"] = os.path.basename(top) if linked else None
-  facts["jira"] = parse_jira(branch) if head.startswith("ref:") else None
-  return git_dir, head, facts
+  return git_dir, head, _describe(top, common, linked, head)
 
 
 def _valid(entry):

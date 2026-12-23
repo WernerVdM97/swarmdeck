@@ -45,6 +45,7 @@ def publish(records):
   way (tools that are not tmux read it), and a failure there never reaches the caller."""
   try:
     from . import rollup, shown
+    shown.prune(records)
     records = shown.shown(records)
     rollup.write(records)
   except Exception:

@@ -385,6 +385,10 @@ class ListTest(ClaudeBase):
     self.assertEqual([(s.bg, s.alive) for s in got], [("54d47e0c", False), ("219bdf8a", True)])
     self.assertEqual(self.calls[0][0], ["/opt/bin/claude", "agents", "--json", "--all"])
 
+  def test_one_that_waits_for_a_prompt_is_running(self):
+    # `state` is `done` for it too: only the pid tells it from one that has exited
+    self.assertTrue(self.listed(dict(self.EXITED, pid=7, status="idle"))[0].alive)
+
   def test_its_age_is_that_of_its_last_change(self):
     self.job(BG)
     os.utime(os.path.join(self.config, "jobs", BG[:8], "state.json"), (1700000500, 1700000500))
@@ -416,7 +420,7 @@ class StopTest(ClaudeBase):
   def setUp(self):
     super().setUp()
     self.rec_ = {"id": BG, "source": "claude", "bg": "54d47e0c", "job_dir": "/cfg/jobs/54d47e0c"}
-    self.replies = {"--help": (0, "Usage: claude stop <id>\n"), "stop": (0, "stopped\n")}
+    self.replies = {"--help": (0, "Usage: claude stop <id>\n"), "stop": (0, "stopped 54d47e0c\n")}  # as 2.1.357 does
 
   def stop(self, **kw):
     self.calls = []
@@ -443,6 +447,7 @@ class StopTest(ClaudeBase):
       self.assertIn("no stop command", why)
 
   def test_a_failure_gives_its_first_line(self):
+    # made up: the real one also says "stopped", with exit code 0, for a session that had exited
     for reply, want in (((1, "\n  No such session\nmore\n"), "No such session"), ((3, ""), "claude stop failed (3)"),
                         (subprocess.TimeoutExpired("claude", 1), "claude stop did not answer"), (OSError("gone"), "gone")):
       self.replies["stop"] = reply
@@ -472,7 +477,7 @@ echo "$*" >> '%s'
 case "$*" in
   "agents --json --all") echo '%s' ;;
   "stop --help") echo 'Usage: claude stop <id>' ;;
-  "stop 54d47e0c") ;;
+  "stop 54d47e0c") echo 'stopped 54d47e0c' ;;
   *) exit 1 ;;
 esac
 """ % (log, json.dumps([dict(ListTest.EXITED, id="219bdf8a", sessionId=FORK)])))

@@ -9,11 +9,12 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import cli, emit, harness, rollup, shown, state, store, tmuxio
-from swarmdeck.ui import app, glyphs, lifecycle
+from swarmdeck import cli, emit, gitinfo, harness, rollup, shown, state, stopper, store, tmuxio
+from swarmdeck.ui import app, glyphs
 
 from .test_app import MARK, Env, Pty, rec
 from .test_harness import Fake, bg, session
+from .tmuxharness import wait_for
 
 DEAD = 2 ** 22 + 12345
 
@@ -22,9 +23,11 @@ class LifeBase(Env):
   def setUp(self):
     super().setUp()
     self.fake = Fake()
-    p = mock.patch.dict(harness.ADAPTERS, {"fake": self.fake})
-    p.start()
-    self.addCleanup(p.stop)
+    # the stop runs in this process, where the fake is; LoopTest has the real one
+    for p in (mock.patch.dict(harness.ADAPTERS, {"fake": self.fake}),
+              mock.patch.object(stopper, "start", lambda r: r), mock.patch.object(stopper, "result", stopper.stop)):
+      p.start()
+      self.addCleanup(p.stop)
 
   def dash(self, *records, **kw):
     self.save(records)
@@ -144,6 +147,23 @@ class StopTest(LifeBase):
     self.assertEqual(store.load("a")["state"], "gone")  # a late hook cannot bring it back
     self.assertIn("stopped title a", self.text(d))
 
+  def test_subagents_at_work_are_named(self):
+    for n, text in ((1, "1 subagent is still working"), (2, "2 subagents are still working")):
+      d = self.dash(bg("a", "done", pid=DEAD), rec("d", "done", parent="a"),
+                    *[rec("s%d" % i, "running", parent="a") for i in range(n)])
+      self.press(d, "s")
+      shown_ = " ".join(self.text(d).split())
+      self.assertIn(text, shown_)
+      self.assertNotIn("It is still working", shown_)
+      self.press(d, "n")
+
+  def test_a_stop_that_cannot_start(self):
+    d = self.dash(bg("a", pid=DEAD))
+    with mock.patch.object(stopper, "start", side_effect=OSError("no swd")):
+      self.press(d, "s", "y")
+    self.assertIsNone(d.lifecycle.stopping)
+    self.assertIn("could not stop it", self.text(d))
+
   def test_no_stops_nothing(self):
     d = self.dash(bg("a", pid=DEAD))
     for key in ("n", "esc", "s"):
@@ -169,7 +189,7 @@ class StopTest(LifeBase):
 
   def test_a_process_that_lives_on_keeps_its_record(self):
     d = self.dash(bg("a"))  # this test's own process
-    with mock.patch.object(lifecycle, "END_WAIT", 0.1):
+    with mock.patch.object(stopper, "END_WAIT", 0.1):
       self.press(d, "s", "y")
       self.settle(d)
     self.assertEqual(self.ids(), {"a"})
@@ -178,7 +198,7 @@ class StopTest(LifeBase):
   def test_unless_its_harness_lists_it_as_exited(self):
     self.fake.listed = [session("a")]
     d = self.dash(bg("a"))
-    with mock.patch.object(lifecycle, "END_WAIT", 0.1):
+    with mock.patch.object(stopper, "END_WAIT", 0.1):
       self.press(d, "s", "y")
       self.settle(d)
     self.assertEqual((self.ids(), [r["id"] for r in d.exited]), (set(), ["a"]))
@@ -279,6 +299,14 @@ class HideTest(LifeBase):
     shown.prune(store.load_all())
     self.assertEqual(shown._marks(), {})
 
+  def test_it_stays_back_once_the_question_is_answered(self):
+    self.save([bg("a", "running", age=90), rec("s", "running", parent="a", age=90)])
+    shown.hide(store.load("a"))
+    for name in ("wait", "tool_end"):  # no tick and no dashboard in between
+      self.event("s", name, tool="Bash", tool_id="t")
+      emit.publish(store.load_all())
+      self.assertEqual([r["id"] for r in shown.visible(store.load_all())], ["a", "s"], name)
+
   def test_a_hidden_session_rings_only_when_it_needs_you(self):
     found = mock.Mock(marker={"at": 1})
     run, now = bg("a", "running", age=90), time.time()
@@ -348,6 +376,24 @@ class ExitedTest(LifeBase):
     self.assertTrue(any(r.strip().startswith("exited") for r in rows))
     self.assertTrue(any("title new" in r for r in rows))
 
+  def test_a_long_list_costs_the_dashboard_no_git_call(self):
+    repo = os.path.join(self.tmp, "somerepo")
+    os.makedirs(os.path.join(repo, ".git"))
+    with open(os.path.join(repo, ".git", "HEAD"), "w") as f:
+      f.write("ref: refs/heads/topic\n")
+    self.fake.listed = [session("s%d" % i, since=float(i))._replace(cwd=repo) for i in range(200)]
+    d = self.dash(bg("a", cwd="/live"))
+    with mock.patch.object(gitinfo, "facts", return_value=gitinfo._blank()) as facts, \
+         mock.patch.object(gitinfo.subprocess, "run") as run:
+      self.settle(d)
+      d.refresh(force=True)
+    self.assertEqual({c[0][0] for c in facts.call_args_list}, {"/live"})
+    self.assertFalse(run.called)
+    self.assertEqual(len(d.exited), 200)
+    text = self.text(d)
+    self.assertIn("somerepo", text)
+    self.assertIn("topic", text)
+
   def test_it_can_be_removed_and_opened_but_not_stopped(self):
     self.fake.listed = [session("z")]
     d = self.dash()
@@ -396,8 +442,8 @@ class ExitedTest(LifeBase):
 # ---------- the real loop ----------
 
 CHILD = textwrap.dedent("""
-  import json, os, sys
-  from swarmdeck import harness
+  import os, sys, time
+  from swarmdeck import harness, reap, stopper
   from swarmdeck.ui import app
   LOG = os.environ["FAKE_LOG"]
   class Fake(harness.Harness):
@@ -407,11 +453,23 @@ CHILD = textwrap.dedent("""
     def can_stop(self, rec):
       return True
     def stop(self, rec):
+      time.sleep(float(os.environ.get("SLOW_STOP", 0)))
       with open(LOG, "a") as f:
         f.write("stop " + rec["bg"] + "\\n")
       return True, ""
   harness.ADAPTERS.clear()
   harness.ADAPTERS["fake"] = Fake()
+  if sys.argv[1:] == ["stop"]:
+    sys.exit(stopper.run())
+  stopper.command = lambda: [sys.executable, "-c", os.environ["CHILD"], "stop"]
+  facts = reap.facts
+  def slow():
+    with open(LOG, "a") as f:
+      f.write("scan\\n")
+    time.sleep(0.6)
+    return facts()
+  if os.environ.get("SLOW_SCAN"):
+    reap.facts = slow
   sys.exit(app.run("popup", tier="nerd"))
 """)
 
@@ -421,7 +479,8 @@ class LoopTest(Env):
     self.log = os.path.join(self.tmp, "log")
     self.save(records)
     p = Pty(self, [], kw.get("size", (62, 23)),
-            {"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"], "FAKE_LOG": self.log},
+            dict({"SWD_STATE_DIR": os.environ["SWD_STATE_DIR"], "SWD_CONFIG": os.environ["SWD_CONFIG"],
+                  "FAKE_LOG": self.log, "CHILD": CHILD}, **kw.get("env", {})),
             cmd=[sys.executable, "-c", CHILD])
     p.wait_for(lambda s: s.find(MARK), what="first paint")
     return p
@@ -431,7 +490,7 @@ class LoopTest(Env):
     x = p.screen.line(y).index(needle)
     p.send("\x1b[<0;%d;%dM" % (x + 1, y + 1))
 
-  def stopped(self):
+  def logged(self):
     if not os.path.exists(self.log):
       return []
     with open(self.log) as f:
@@ -445,12 +504,12 @@ class LoopTest(Env):
       p.wait_for(lambda s: s.find("(y)es") and s.find("Stop title a?"), what="the question")
       self.tap(p, answer)
       p.wait_for(lambda s: not s.find("(y)es"), what="the question gone")
-    self.assertEqual(self.stopped(), [])
+    self.assertEqual(self.logged(), [])
     p.send("s")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     self.tap(p, "(y)es")
     p.wait_for(lambda s: s.find("stopped title a"), what="the result")
-    self.assertEqual(self.stopped(), ["stop h-a"])
+    self.assertEqual(self.logged(), ["stop h-a"])
     self.assertEqual(store.load("a")["state"], "gone")
     p.send("q")
     self.assertEqual(p.wait_exit(), 0)
@@ -470,22 +529,62 @@ class LoopTest(Env):
     p.wait_for(lambda s: s.find("cleared 1 row"), what="the result")
     self.assertIsNone(store.load("x"))
 
+  def test_a_confirmed_stop_outlives_the_dashboard(self):
+    ends = {"q": lambda p: p.send("q"), "killed": lambda p: p.proc.kill(), "hung up": lambda p: p.proc.send_signal(1)}
+    for n, (how, end) in enumerate(sorted(ends.items())):
+      with self.subTest(how):
+        id = "a%d" % n
+        p = self.start(bg(id, pid=DEAD), env={"SLOW_STOP": "1"})
+        p.send("s")
+        p.wait_for(lambda s: s.find("(y)es"), what="the question")
+        p.send("y")
+        p.wait_for(lambda s: s.find("stopping title"), what="the start of it")
+        end(p)
+        p.wait_exit()
+        self.assertNotIn("stop h-" + id, self.logged())
+        self.assertTrue(wait_for(lambda: store.load(id)["state"] == "gone", timeout=10))
+        self.assertIn("stop h-" + id, self.logged())
+
+  def test_q_right_behind_the_yes(self):
+    p = self.start(bg("a", pid=DEAD), env={"SLOW_STOP": "0.5"})
+    p.send("s")
+    p.wait_for(lambda s: s.find("(y)es"), what="the question")
+    p.send("yq")
+    self.assertEqual(p.wait_exit(), 0)
+    self.assertTrue(wait_for(self.logged, timeout=10))
+    self.assertTrue(wait_for(lambda: store.load("a")["state"] == "gone", timeout=10))
+
   def test_what_was_typed_before_the_question_showed_is_no_answer(self):
     p = self.start(bg("a", pid=DEAD))
     p.send("sy")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     p.pump(0.3)
-    self.assertEqual(self.stopped(), [])
+    self.assertEqual(self.logged(), [])
     self.assertTrue(p.screen.find("(y)es"))
 
-  def test_a_resize_keeps_the_question(self):
-    p = self.start(bg("a", pid=DEAD))
-    p.send("s")
+  def test_what_was_typed_during_the_scan_is_no_answer(self):
+    p = self.start(rec("x", pid=DEAD), env={"SLOW_SCAN": "1"})
+    p.send("r")
+    p.wait_for(lambda s: self.logged(), what="the scan")
+    p.send("y\x1b[<0;1")  # and the start of a tap
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
-    p.resize(100, 30)
-    p.wait_for(lambda s: s.line(1) == glyphs.STRUCT["rule"] * 100 and s.find("(y)es"), what="it again")
-    self.tap(p, "(y)es")
-    p.wait_for(lambda s: s.find("stopped title a"), what="the result")
+    p.pump(0.5)
+    self.assertTrue(p.screen.find("(y)es"))
+    self.assertIsNotNone(store.load("x"))
+    p.send("y")
+    p.wait_for(lambda s: s.find("cleared 1 row"), what="the result")
+
+  def test_a_resize_means_no(self):
+    p = self.start(rec("x", pid=DEAD))
+    for size in ((100, 30), (58, 20)):
+      p.send("r")
+      p.wait_for(lambda s: s.find("(y)es"), what="the question")
+      p.resize(*size)
+      p.wait_for(lambda s: s.line(1) == glyphs.STRUCT["rule"] * size[0] and not s.find("(y)es"), what="it gone")
+      p.send("y")
+      p.pump(0.3)
+      self.assertIsNotNone(store.load("x"))
+    self.assertIsNone(p.proc.poll())
 
 
 if __name__ == "__main__":

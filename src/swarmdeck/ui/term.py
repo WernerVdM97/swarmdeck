@@ -233,6 +233,14 @@ class Terminal:
         rows = int(os.environ.get("LINES") or 24)
     return max(1, cols), max(1, rows)
 
+  def discard(self):
+    """Drop what was typed or tapped and not read yet."""
+    self.decoder = Decoder()
+    try:
+      termios.tcflush(self.fd_in, termios.TCIFLUSH)
+    except (termios.error, OSError):
+      pass
+
   def write(self, text, deadline=None):
     """Write all of text. With a deadline (seconds) an output that stays full raises
     TimeoutError instead of waiting for it."""
