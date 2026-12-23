@@ -82,7 +82,7 @@ On a terminal the status is coloured from the palette's roles: `ok` green, `warn
 | hooks | swarmdeck's hooks are in `~/.claude/settings.json` or the `swarmdeck` plugin is enabled; both at once is an `error` because every event would fire twice |
 | statusline | the `statusLine` command in `~/.claude/settings.json`, or the script file it runs, calls `swd statusline`, or is nocap |
 | tmux | the swd options and the dashboard key are on the current server; `n/a` outside tmux |
-| palette | the configured palette file is readable, or the built-in one is in use |
+| palette | which palette is in use, and that a configured file is readable |
 | settings | `warn` for each key in the config file that swd does not know, with its line number |
 | paths | `warn` when old paths from before the rename are still present |
 

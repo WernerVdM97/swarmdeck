@@ -28,7 +28,7 @@ Estimator keys (estimator.py):
   estimator_minutes  minutes between grades while running (2)
 
 Dashboard keys:
-  palette        path to a palette file (see palette.py); empty uses the current huemax
+  palette        path to a palette file (see palette.py); empty uses swarmdeck's own or the current huemax
                  theme, else the built-in Catppuccin Mocha ("")
   jira_projects  comma list of Jira project keys ("AB,CD") that count as a key; empty
                  takes any KEY-123, so free text such as UTF-8 can show up ("")

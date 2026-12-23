@@ -659,6 +659,85 @@ class DoctorTest(DoctorBase):
     self.assertIn(" ok ", row + " ")
     self.assertIn("p.env (light)", row)
 
+  def test_a_catppuccin_palette_is_a_warning_that_points_to_huemax(self):
+    self.make_all_ok()
+    path = os.path.join(self.tmp, "p.env")
+    self.write(path, "base=#1e1e2e\ntext=#cdd6f4\nmauve=#cba6f7\n")
+    with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
+      code, out, _ = self.doctor()
+    row = self.line(out, "palette")
+    self.assertEqual(code, 0)
+    self.assertIn("warn", row)
+    self.assertIn("p.env has Catppuccin's colour names", row)
+    self.assertIn("huemax reads those", out)
+
+  def test_unknown_names_in_the_palette_are_a_warning_that_lists_them(self):
+    self.make_all_ok()
+    path = os.path.join(self.tmp, "p.env")
+    self.write(path, "red=#111111\ntext=#222222\nnord8=#333333\n")
+    with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
+      code, out, _ = self.doctor()
+    row = self.line(out, "palette")
+    self.assertEqual(code, 0)
+    self.assertIn("warn", row)
+    self.assertIn("p.env (dark), unknown names: text, nord8", row)
+
+  def test_the_palette_row_says_where_it_comes_from(self):
+    self.make_all_ok()
+    state = os.path.join(self.tmp, "xdg")
+    for theme, mode in (("nord", "dark"), ("paper", "light")):
+      folder = os.path.join(state, "huemax", "themes", theme)
+      os.makedirs(folder)
+      self.write(os.path.join(folder, "palette.env"), "mode=%s\n" % mode)
+    row = lambda: " ".join(self.line(self.doctor()[1], "palette").split())
+    with mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}):
+      self.assertEqual(row(), "palette ok built-in Catppuccin Mocha")
+      os.symlink("themes/nord", os.path.join(state, "huemax", "current"))
+      current = "%s/huemax/current/palette.env (dark)" % state
+      self.assertEqual(row(), "palette ok the current huemax theme, nord: " + current)
+      os.mkdir(os.path.join(state, "huemax", "apps"))
+      os.symlink("../themes/paper", os.path.join(state, "huemax", "apps", "swarmdeck"))
+      self.assertEqual(row(), "palette ok swarmdeck's own huemax theme, paper: %s/huemax/apps/swarmdeck/palette.env (light); "
+                              "tabs and tile use the current huemax theme, nord" % state)
+      path = os.path.join(self.tmp, "p.env")
+      self.write(path, "red=#111111\n")
+      with mock.patch.dict(os.environ, {"SWD_PALETTE": path}):
+        self.assertEqual(row(), "palette ok SWD_PALETTE: %s (dark)" % path)
+
+  def test_an_own_theme_that_cannot_be_read_is_a_warning(self):
+    self.make_all_ok()
+    state = os.path.join(self.tmp, "xdg")
+    root = os.path.join(state, "huemax")
+    for folder in ("themes/nord", "themes/paper", "apps"):
+      os.makedirs(os.path.join(root, folder))
+    current, paper = os.path.join(root, "themes/nord/palette.env"), os.path.join(root, "themes/paper/palette.env")
+    self.write(current, "mode=dark\n")
+    self.write(paper, "mode=light\n")
+    os.symlink("themes/nord", os.path.join(root, "current"))
+    os.symlink("../themes/paper", os.path.join(root, "apps", "swarmdeck"))
+
+    def check(in_use):
+      code, out, _ = self.doctor()
+      self.assertEqual(code, 0)
+      self.assertEqual(" ".join(self.line(out, "palette").split()),
+                       "palette warn swarmdeck's own huemax theme, paper, cannot be read: "
+                       "%s/apps/swarmdeck/palette.env; in use: %s fix: huemax set paper --app swarmdeck "
+                       "writes it again, huemax unset swarmdeck drops it" % (root, in_use))
+
+    nord = "the current huemax theme, nord: %s/current/palette.env (dark)" % root
+    with mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}):
+      os.chmod(paper, 0)
+      if not os.access(paper, os.R_OK):  # root reads anything
+        check(nord)
+      shutil.rmtree(os.path.dirname(paper))
+      check(nord)
+      os.unlink(os.path.join(root, "current"))
+      check("built-in Catppuccin Mocha")
+      mine = os.path.join(self.tmp, "p.env")
+      self.write(mine, "red=#111111\n")
+      with mock.patch.dict(os.environ, {"SWD_PALETTE": mine}):  # wins, so the own theme is not missed
+        self.assertIn(" ok ", self.line(self.doctor()[1], "palette"))
+
   def test_old_paths_left_over_are_a_warning_not_a_failure(self):
     self.make_all_ok()
     with mock.patch("swarmdeck.migrate.leftovers", return_value=["/h/.local/state/swd"]):

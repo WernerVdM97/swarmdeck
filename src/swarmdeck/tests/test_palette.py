@@ -42,6 +42,19 @@ class FixtureCase(unittest.TestCase):
     os.symlink(os.path.join("themes", theme), os.path.join(root, "current"))
     return os.path.join(root, "current", "palette.env")
 
+  def own(self, text, theme="paper"):
+    """The same for swarmdeck alone, as `huemax set THEME --app swarmdeck` leaves it."""
+    folder = os.path.join(self.state, "huemax", "themes", theme)
+    apps = os.path.join(self.state, "huemax", "apps")
+    os.makedirs(folder)
+    os.makedirs(apps, exist_ok=True)
+    with open(os.path.join(folder, "palette.env"), "w") as f:
+      f.write(text)
+    link = os.path.join(apps, "swarmdeck")
+    os.symlink(os.path.join("..", "themes", theme), link + ".new")
+    os.replace(link + ".new", link)
+    return os.path.join(link, "palette.env")
+
 
 class ParseTest(FixtureCase):
   def names(self, text):
@@ -137,52 +150,28 @@ class BuiltinTest(FixtureCase):
     self.assertEqual(palette.load(), palette.BUILTIN)
 
 
-class CatppuccinTest(FixtureCase):
-  """Catppuccin names in a file map onto ours through the spec 2.3 Catppuccin column."""
-
-  def test_a_catppuccin_file_resolves_every_name(self):
+class NamesTest(FixtureCase):
+  def test_a_file_with_every_name(self):
     os.environ["SWD_PALETTE"] = MOCHA
+    self.assertEqual(palette.load(), dict(palette.BUILTIN, bg_sunk="#1c1c1c"))
+
+  def test_a_role_the_file_leaves_out_follows_its_hue(self):
+    self.palette("orange=#010101\ngreen=#020202\nyellow=#030303\nred=#040404\ncyan=#050505\n"
+                 "fg_mute=#060606\nbg_sunk=#070707\n")
     p = palette.load()
-    want = {
-      "red": "#f38ba8", "coral": "#f2cdcd", "orange": "#fab387", "yellow": "#f9e2af",
-      "green": "#a6e3a1", "teal": "#94e2d5", "cyan": "#89dceb", "sky": "#74c7ec",
-      "blue": "#89b4fa", "indigo": "#b4befe", "purple": "#cba6f7", "pink": "#f5c2e7",
-      "rose": "#eba0ac", "bg": "#1e1e2e", "surface_1": "#313244", "surface_2": "#45475a",
-      "surface_3": "#585b70", "border": "#6c7086", "fg": "#cdd6f4", "fg_dim": "#a6adc8",
-      "fg_mute": "#7f849c", "fg_faint": "#6c7086", "on_accent": "#11111b", "accent": "#fab387",
-      "ok": "#a6e3a1", "warn": "#f9e2af", "error": "#f38ba8", "info": "#74c7ec",
-      "muted": "#7f849c",
-      "bg_sunk": "#1c1c1c",  # from `bar`, which the fixture sets
-    }
-    for name, value in want.items():
-      self.assertEqual(p[name], value, name)
-    for name in ("amber", "lime", "magenta"):  # Catppuccin has none
-      self.assertEqual(p[name], palette.BUILTIN[name], name)
+    self.assertEqual([p[n] for n in ("accent", "ok", "warn", "error", "info", "muted", "on_accent")],
+                     ["#0%d0%d0%d" % (i, i, i) for i in range(1, 8)])
 
-  def test_bg_sunk_is_mantle_without_bar(self):
-    self.palette("mantle=#010101\n")
-    self.assertEqual(palette.hex("bg_sunk"), "#010101")
-
-  def test_sky_in_a_catppuccin_file_is_our_cyan(self):
-    self.palette("sky=#010203\nsapphire=#040506\n")
+  def test_a_role_in_the_file_wins_over_its_hue(self):
+    self.palette("orange=#010203\naccent=#0a0b0c\n")
     p = palette.load()
-    self.assertEqual((p["cyan"], p["sky"], p["info"]), ("#010203", "#040506", "#040506"))
+    self.assertEqual((p["accent"], p["orange"]), ("#0a0b0c", "#010203"))
+    self.assertEqual((p["ok"], p["info"]), (palette.BUILTIN["ok"], palette.BUILTIN["info"]))
 
-  def test_sky_in_our_file_is_our_sky(self):
+  def test_sky_is_our_sky(self):
     self.palette("sky=#010203\nred=#040506\n")
     p = palette.load()
     self.assertEqual((p["sky"], p["cyan"]), ("#010203", palette.BUILTIN["cyan"]))
-
-  def test_roles_derive_from_the_files_catppuccin_names(self):
-    self.palette("peach=#010203\ntext=#040506\n")
-    p = palette.load()
-    self.assertEqual((p["accent"], p["orange"], p["fg"]), ("#010203", "#010203", "#040506"))
-    self.assertEqual(p["ok"], palette.BUILTIN["ok"])
-
-  def test_our_names_win_over_catppuccin_names(self):
-    self.palette("peach=#010203\naccent=#0a0b0c\n")
-    p = palette.load()
-    self.assertEqual((p["accent"], p["orange"]), ("#0a0b0c", "#010203"))
 
   def test_role_only_file_fills_the_rest_from_the_default(self):
     os.environ["SWD_PALETTE"] = os.path.join(FIX, "latte-roles.env")
@@ -192,8 +181,8 @@ class CatppuccinTest(FixtureCase):
     self.assertEqual(p["error"], palette.BUILTIN["error"])
     self.assertEqual(palette.mode(), "light")
 
-  def test_omarchy_style_file(self):
-    os.environ["SWD_PALETTE"] = os.path.join(FIX, "omarchy-colors.toml")
+  def test_colors_toml_style_file(self):
+    os.environ["SWD_PALETTE"] = os.path.join(FIX, "quoted-colors.toml")
     p = palette.load()
     self.assertEqual((p["bg"], p["fg"], p["error"], p["accent"]),
                      ("#faf4ed", "#575279", "#b4637a", "#d7827e"))
@@ -202,6 +191,35 @@ class CatppuccinTest(FixtureCase):
   def test_mode_ignores_other_values(self):
     self.palette("mode=sepia\n")
     self.assertEqual(palette.mode(), "dark")
+
+
+class CatppuccinTest(FixtureCase):
+  """A palette in Catppuccin's names is huemax's to read."""
+
+  def test_it_is_left_alone(self):
+    self.palette("mode=light\nbase=#eff1f5\ntext=#4c4f69\nred=#d20f39\nsky=#04a5e5\nmauve=#8839ef\naccent=#1e66f5\n")
+    self.assertTrue(palette.is_catppuccin())
+    self.assertEqual((palette.load(), palette.mode(), palette.unknown()), (palette.BUILTIN, "dark", []))
+
+  def test_one_catppuccin_name_does_not_make_it_one(self):
+    for name in ("text", "base", "mauve", "peach", "crust"):
+      self.palette("mode=light\nbg=#000000\nred=#010101\n%s=#030303\n" % name, name)
+      self.assertFalse(palette.is_catppuccin(), name)
+      self.assertEqual(palette.load(), dict(palette.BUILTIN, bg="#000000", red="#010101", error="#010101"), name)
+      self.assertEqual((palette.mode(), palette.unknown()), ("light", [name]))
+
+  def test_accents_without_base_and_text_are_read_for_the_names_we_share(self):
+    self.palette("red=#010101\nsky=#020202\nmauve=#030303\npeach=#040404\n")
+    self.assertEqual(palette.load(), dict(palette.BUILTIN, red="#010101", error="#010101", sky="#020202"))
+    self.assertEqual(palette.unknown(), ["mauve", "peach"])
+
+  def test_our_bg_and_fg_make_it_our_file(self):
+    self.palette("bg=#000000\nfg=#ffffff\nbase=#010203\ntext=#010203\nsky=#070809\n")
+    self.assertFalse(palette.is_catppuccin())
+    self.assertEqual((palette.hex("bg"), palette.hex("sky")), ("#000000", "#070809"))
+
+  def test_no_file_is_not_one(self):
+    self.assertFalse(palette.is_catppuccin())
 
 
 class SelectionTest(FixtureCase):
@@ -310,6 +328,81 @@ class HuemaxTest(FixtureCase):
     self.assertEqual(palette.hex("red"), palette.BUILTIN["red"])
 
 
+class OwnThemeTest(FixtureCase):
+  """huemax can give swarmdeck a theme of its own. The dashboard takes it; what lands on another
+  background (the tmux bar, a shell) stays with the current theme."""
+
+  def setUp(self):
+    super().setUp()
+    self.current = self.huemax("mode=dark\nred=#bf616a\nbg=#2e3440\nfg=#d8dee9\n")
+
+  def test_the_dashboard_takes_it(self):
+    path = self.own("mode=light\nred=#d20f39\n")
+    self.assertEqual((palette.palette_path(), palette.hex("red"), palette.mode()), (path, "#d20f39", "light"))
+    self.assertEqual((palette.load()["red"], palette.rgb("red")), ("#d20f39", (210, 15, 57)))
+
+  def test_tabs_tile_and_shell_output_do_not(self):
+    self.own("red=#d20f39\n")
+    self.assertEqual((palette.tmux_fg("red"), palette.tmux_bg("red")), ("#[fg=#bf616a]", "#[bg=#bf616a]"))
+    self.assertEqual(palette.tmux_style("red", "red"), "#[fg=#bf616a,bg=#bf616a]")
+    self.assertEqual((palette.fg("red"), palette.bg("red")), ("\x1b[38;2;191;97;106m", "\x1b[48;2;191;97;106m"))
+
+  def test_env_and_config_key_win_over_it_everywhere(self):
+    self.own("red=#d20f39\n")
+    path = os.path.join(self.tmp, "cfg.env")
+    with open(path, "w") as f:
+      f.write("red=#222222\n")
+    with open(self.conf, "w") as f:
+      f.write("palette=%s\n" % path)
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#222222", "#[fg=#222222]"))
+    self.assertIsNone(palette.unset("bg"))
+    self.palette("red=#111111\n")
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#111111", "#[fg=#111111]"))
+
+  def test_a_change_is_picked_up_and_so_is_its_end(self):
+    self.assertEqual(palette.hex("red"), "#bf616a")
+    link = os.path.dirname(self.own("red=#d20f39\n"))
+    self.assertEqual(palette.hex("red"), "#d20f39")
+    self.own("red=#fb4934\n", theme="gruvbox-dark")
+    self.assertEqual(palette.hex("red"), "#fb4934")
+    os.remove(link)
+    self.assertEqual(palette.hex("red"), "#bf616a")
+
+  def test_a_link_to_a_theme_that_is_gone_means_the_current_one(self):
+    shutil.rmtree(os.path.realpath(os.path.dirname(self.own("red=#d20f39\n"))))
+    self.assertEqual((palette.palette_path(), palette.hex("red")), (self.current, "#bf616a"))
+
+  def test_without_a_current_theme_the_rest_is_built_in(self):
+    os.remove(os.path.dirname(self.current))
+    self.own("red=#d20f39\n")
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#d20f39", "#[fg=#f38ba8]"))
+
+  def test_only_with_its_own_theme_the_dashboard_paints_its_ground(self):
+    # Text for a light theme on a dark terminal cannot be read
+    grid = cells.Grid(2, 1)
+    grid.put(0, 0, "a")
+    self.assertNotIn("8;2;", cells.to_ansi(grid))
+    self.own("bg=#eff1f5\nfg=#4c4f69\n")
+    out = cells.to_ansi(grid)
+    self.assertIn("38;2;76;79;105;48;2;239;241;245ma", out)
+    self.assertNotIn("49m", out)
+
+  def test_both_palettes_stay_cached(self):
+    self.own("red=#d20f39\n")
+    both = lambda: (palette.hex("red"), palette.tmux_fg("red"))
+    want = both()
+    with mock.patch.object(palette, "_parse", side_effect=AssertionError("read again")):
+      self.assertEqual(both(), want)
+
+  def test_the_look_changes_with_the_colours_and_with_the_ground(self):
+    before = palette.look()
+    self.assertEqual(palette.look(), before)
+    with open(self.current) as f:
+      same = f.read()
+    self.own(same)
+    self.assertNotEqual(palette.look(), before)
+
+
 class HelperTest(FixtureCase):
   def setUp(self):
     super().setUp()
@@ -344,7 +437,7 @@ class HelperTest(FixtureCase):
 
 
 class VocabularyTest(unittest.TestCase):
-  """swd draws with hue and role names only (spec 2.3); theme names are palette input."""
+  """swd draws with hue and role names only (spec 2.3)."""
 
   def test_every_colour_constant_is_a_hue_or_role(self):
     used = set(glyphs.STATE_COLOUR.values()) | set(render_tmux.SESSION_COLOURS)
@@ -356,7 +449,8 @@ class VocabularyTest(unittest.TestCase):
 
   def test_no_catppuccin_name_in_the_source(self):
     # "text" is also a JSON key in the hook and alert code, so it is left out
-    names = sorted(palette._CATPPUCCIN_ONLY - {"text"})
+    names = ("rosewater flamingo mauve maroon peach sapphire lavender subtext1 subtext0 overlay2 overlay1 "
+             "overlay0 surface2 surface1 surface0 base mantle crust bar").split()
     rx = re.compile(r"[\"'](%s)[\"']" % "|".join(names))
     root = os.path.dirname(palette.__file__)
     hits = []

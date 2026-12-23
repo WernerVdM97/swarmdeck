@@ -52,6 +52,7 @@ from swarmdeck import config, gitinfo, harness, ledger, links, shown, state, sta
 from swarmdeck.ui import confirm, glyphs, layout, lifecycle, picker
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
+from swarmdeck import palette
 
 POLL_S = 0.25
 RELOAD_S = 5.0
@@ -431,7 +432,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
   with tabname.named() if mode == "cli" else contextlib.nullcontext(), Terminal(fd_in, fd_out) as term:
     cols, rows = term.size()
     dash.set_width(cols)
-    prev = None
+    prev = look = None
     view = None
     period = 1.0
     due = polled = 0.0
@@ -442,6 +443,8 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
       now = time.monotonic()
       if repaint or now >= due:
         view = dash.view(cols, rows)
+        was, look = look, palette.look()
+        full = full or look != was  # a new theme: cells that say the same change too
         out = to_ansi(view.grid, None if full else prev)
         if dash.state.confirm is not None and dash.state.confirm is not asked:
           term.discard()  # nothing typed before the question shows may answer it
