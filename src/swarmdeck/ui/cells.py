@@ -259,6 +259,10 @@ class Grid:
   def row(self, y):
     return self._rows[y]
 
+  def unlink(self):
+    """Drop the hyperlinks and keep the text."""
+    self._rows = [[c._replace(link=None) if c.link else c for c in r] for r in self._rows]
+
   def rows(self):
     return ["".join(c.ch for c in r) for r in self._rows]
 

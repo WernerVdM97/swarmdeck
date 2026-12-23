@@ -53,6 +53,7 @@ def place(c, w, h):
 
 
 def draw(grid, c):
+  grid.unlink()  # a terminal can open a hyperlink by itself, past the question
   p = place(c, grid.w, grid.h)
   tl, bar, tr, side, bl, br = FRAME
   grid.fill(p.x, p.y, p.w, p.h, BG)

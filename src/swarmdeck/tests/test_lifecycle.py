@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from swarmdeck import cli, emit, gitinfo, harness, rollup, shown, state, stopper, store, tmuxio
+from swarmdeck import cli, config, emit, gitinfo, harness, rollup, shown, state, stopper, store, tmuxio
 from swarmdeck.ui import app, glyphs
 
 from .test_app import MARK, Env, Pty, rec
@@ -393,6 +393,32 @@ class ExitedTest(LifeBase):
     text = self.text(d)
     self.assertIn("somerepo", text)
     self.assertIn("topic", text)
+
+  def test_its_jira_key_links_until_a_question_waits(self):
+    repo, page = os.path.join(self.tmp, "somerepo"), "https://example.invalid/browse/AB-12"
+    os.makedirs(os.path.join(repo, ".git"))
+    with open(os.path.join(repo, ".git", "HEAD"), "w") as f:
+      f.write("ref: refs/heads/feature/AB-12-prices\n")
+    config.set("jira_base", "https://example.invalid/browse/")
+    self.fake.listed = [session("z")._replace(cwd=repo)]
+    for mode, w in (("popup", 62), ("cli", 120)):
+      with self.subTest(mode):
+        d = self.dash(rec("x", pid=DEAD), mode=mode)
+        self.settle(d)
+        d.state = app.State("z", mode == "popup")
+
+        def links():
+          view = d.view(w, 23)
+          fr = app.frame_of(view.ctx, d.layout_mode(w), w, 23)
+          return {(c.link, app.click_event(fr, x, y, view.grid)) for y in range(23)
+                  for x, c in enumerate(view.grid.row(y)) if c.link}
+        self.assertEqual(links(), {(page, ("url", page))})
+        d.lifecycle.act(d.apply(("key", "r"), w))
+        self.assertIsNotNone(d.state.confirm)
+        self.assertEqual(links(), set())
+        self.assertIn("AB-12", "\n".join(d.view(w, 23).grid.rows()))
+        d.apply(("key", "n"), w)
+        self.assertEqual(links(), {(page, ("url", page))})
 
   def test_it_can_be_removed_and_opened_but_not_stopped(self):
     self.fake.listed = [session("z")]

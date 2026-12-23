@@ -1111,8 +1111,10 @@ class PtyTest(Env):
     p.send("r")
     p.wait_for(lambda s: s.find("(y)es"), what="the question")
     self.assertTrue(p.screen.find("#7"))
+    before = p.screen.raw
     self.tap(p, "#7")
     p.wait_for(lambda s: not s.find("(y)es"), what="a no")
+    self.assertIn("\x1b]8;;https://example.invalid/pull/7", p.screen.raw[len(before):])  # a hyperlink again
     self.tap(p, "AB-1")  # the next one counts again
     p.wait_for(lambda s: self.opened(), what="the link")
     self.assertEqual(self.opened(), ["1|https://example.invalid/browse/AB-1"])
