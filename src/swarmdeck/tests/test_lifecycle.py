@@ -299,6 +299,14 @@ class HideTest(LifeBase):
     shown.prune(store.load_all())
     self.assertEqual(shown._marks(), {})
 
+  def test_it_stays_back_once_the_question_is_answered(self):
+    self.save([bg("a", "running", age=90), rec("s", "running", parent="a", age=90)])
+    shown.hide(store.load("a"))
+    for name in ("wait", "tool_end"):  # no tick and no dashboard in between
+      self.event("s", name, tool="Bash", tool_id="t")
+      emit.publish(store.load_all())
+      self.assertEqual([r["id"] for r in shown.visible(store.load_all())], ["a", "s"], name)
+
   def test_a_hidden_session_rings_only_when_it_needs_you(self):
     found = mock.Mock(marker={"at": 1})
     run, now = bg("a", "running", age=90), time.time()

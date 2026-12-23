@@ -333,7 +333,7 @@ class Dash(object):
       return False
     self._sig, self._loaded = sig, now
     stored = [r for r in store.load_all() if r.get("state") != state.GONE]
-    shown.prune(stored)  # the tick does it too, but only tmux runs one
+    shown.prune(stored)
     self.records = shown.visible(tmuxio.local_records(stored))
     self.exited = self.lifecycle.exited(stored)
     settings = config.load()
