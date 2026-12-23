@@ -44,6 +44,7 @@ from swarmdeck import config, gitinfo, ledger, state, statusfeed, store, tabname
 from swarmdeck.ui import glyphs, layout
 from swarmdeck.ui.cells import Grid, to_ansi, width
 from swarmdeck.ui.term import Terminal
+from swarmdeck import palette
 
 POLL_S = 0.25
 RELOAD_S = 5.0
@@ -394,7 +395,7 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
   with tabname.named() if mode == "cli" else contextlib.nullcontext(), Terminal(fd_in, fd_out) as term:
     cols, rows = term.size()
     dash.set_width(cols)
-    prev = None
+    prev = look = None
     view = None
     period = 1.0
     due = polled = 0.0
@@ -404,6 +405,8 @@ def run(mode="popup", tier=None, client_width_=None, fd_in=0, fd_out=1):
       now = time.monotonic()
       if repaint or now >= due:
         view = dash.view(cols, rows)
+        was, look = look, palette.look()
+        full = full or look != was  # a new theme: cells that say the same change too
         out = to_ansi(view.grid, None if full else prev)
         term.write(("\x1b[2J" if full and prev is not None else "") + out)
         prev, full, repaint = view.grid, False, False

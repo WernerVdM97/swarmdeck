@@ -39,6 +39,8 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 
 swarmdeck draws with the shared colour names: 16 hues and 17 roles, the same ones tmux-onebar and nocap use. Without a `palette` key or `SWD_PALETTE` it reads the current [huemax](https://github.com/WernerVdM97/hue-maxxing) theme, `${XDG_STATE_HOME:-~/.local/state}/huemax/current/palette.env`, so `huemax set <name>` recolours swd on its next frame. Without huemax it uses Catppuccin Mocha. A palette that is set but not readable means Catppuccin Mocha, not huemax.
 
+The dashboard can have another theme than the rest of the system: `huemax set <name> --app swarmdeck`, and `huemax unset swarmdeck` to undo it. swd then reads `huemax/apps/swarmdeck/palette.env` in the same state folder first; `SWD_PALETTE` and `palette` still win. With its own theme the dashboard also paints its background, as the terminal's belongs to the other theme. The tabs, the tile, `swd doctor` and `swd stats` keep the current theme: they are drawn on the tmux bar's background or the shell's, and tmux-onebar colours part of every tab and tile itself, so another theme there would clash. `SWD_PALETTE` and `palette` do change them all.
+
 A palette file holds `name=#rrggbb` lines (`name = "#rrggbb"` works too). `#` starts a comment line, unknown names are ignored (`swd doctor` lists them), and `mode=dark` or `mode=light` is read. A name missing from the file comes from the built-in palette, but a role follows its hue when the file has that (last column).
 
 Hues: `red` `coral` `orange` `amber` `yellow` `lime` `green` `teal` `cyan` `sky` `blue` `indigo` `purple` `magenta` `pink` `rose`.
@@ -67,4 +69,4 @@ Palettes with other names, such as Catppuccin's (`mauve`, `surface0`), Omarchy's
 
 Agent states draw in `warn`, `error`, `ok`, `muted`, `info` (delegating), `blue` (running), `purple` (spawned) and `fg_faint` (idle). Gauges, effort levels and session faces use hues.
 
-`swd doctor` says whether the palette file is readable.
+`swd doctor` says which palette is in use and whether its file is readable.

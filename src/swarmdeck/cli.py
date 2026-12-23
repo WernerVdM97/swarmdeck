@@ -841,17 +841,27 @@ def _check_tmux():
   return "ok", "swd options and prefix a are on this server", None
 
 
+def _palette_origin(origin, path):
+  """With the name of the theme when huemax decides."""
+  if path and origin.endswith("huemax theme"):
+    origin += ", " + os.path.basename(os.path.dirname(os.path.realpath(path)))
+  return origin
+
+
 def _check_palette():
   from . import palette
-  path = palette.palette_path()
+  origin, path = palette.source()
   if path and palette.is_catppuccin():
     return ("warn", "not used: %s has Catppuccin's colour names" % path,
             "huemax reads those, make it a theme: " + palette.HUEMAX_DOCS)
+  where = "%s: %s (%s)" % (_palette_origin(origin, path), path, palette.mode())
   if path and palette.unknown():
-    return ("warn", "%s (%s), unknown names: %s" % (path, palette.mode(), ", ".join(palette.unknown())),
+    return ("warn", "%s, unknown names: %s" % (where, ", ".join(palette.unknown())),
             "take them out, or use the names in docs/configuration.md")
+  if origin == palette.OWN:
+    where += "; tabs and tile use " + _palette_origin(*palette.source(dashboard=False))
   if path:
-    return "ok", "%s (%s)" % (path, palette.mode()), None
+    return "ok", where, None
   asked = os.environ.get("SWD_PALETTE")
   if not asked:
     try:

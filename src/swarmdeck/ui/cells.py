@@ -359,7 +359,7 @@ class _Resolver:
   def _one(self, name, base, default):
     key = (name, base)
     if key not in self._c:
-      c = _hex_rgb(name) or (palette.rgb(name) if name else None)
+      c = _hex_rgb(name) or (palette.rgb(name) if name else palette.unset("fg" if base == 38 else "bg"))
       self._c[key] = default if c is None else "%d;2;%d;%d;%d" % ((base,) + c)
     return self._c[key]
 

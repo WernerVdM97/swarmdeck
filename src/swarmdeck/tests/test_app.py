@@ -995,6 +995,32 @@ class PtyTest(Env):
     self.assertEqual(p.wait_exit(), 0)
     p.assert_restored()
 
+  def test_a_theme_change_repaints_the_cells_that_say_the_same(self):
+    root = os.path.join(os.environ["XDG_STATE_HOME"], "huemax")
+    self.addCleanup(shutil.rmtree, root, True)
+
+    def theme(name, fg, link):
+      folder = os.path.join(root, "themes", name)
+      os.makedirs(folder)
+      with open(os.path.join(folder, "palette.env"), "w") as f:
+        f.write("fg=%s\n" % fg)
+      link = os.path.join(root, link)
+      os.makedirs(os.path.dirname(link), exist_ok=True)
+      os.symlink(folder, link)
+
+    p = self.start()
+    p.wait_for(lambda s: s.find(MARK), what="first paint")
+    title = titles(self.records)[0]
+    for name, fg, link in (("one", "#010203", "current"), ("two", "#040506", "apps/swarmdeck")):
+      at = len(p.screen.raw)
+      theme(name, fg, link)
+      sgr = "38;2;%d;%d;%d" % tuple(int(fg[i:i + 2], 16) for i in (1, 3, 5))
+      p.wait_for(lambda s: sgr in s.raw[at:] and title in s.raw[at:], what="repaint in " + name)
+    self.assertTrue(p.screen.find(title))
+    p.send("q")
+    self.assertEqual(p.wait_exit(), 0)
+    p.assert_restored()
+
   def test_the_tier_follows_the_width_in_the_cli(self):
     p = self.start(args=("--cli",), size=(132, 30))
     p.wait_for(lambda s: s.find(MARK), what="first paint")

@@ -1,7 +1,10 @@
 """Hue and role names (spec 2.3) to hex. A palette file is optional; Catppuccin Mocha is built in.
 
-The path comes from $SWD_PALETTE or the `palette` config key, else the current huemax theme
-(`$XDG_STATE_HOME/huemax/current/palette.env`). The file is parsed, never executed:
+The path comes from $SWD_PALETTE or the `palette` config key, else huemax's theme for swarmdeck
+(`$XDG_STATE_HOME/huemax/apps/swarmdeck/palette.env`), else the current huemax theme
+(`huemax/current/palette.env`). The theme for swarmdeck is the dashboard's only (load, hex, rgb):
+the tabs and the tile sit in the tmux bar and the reports in a shell, whose backgrounds go with the
+current theme, so fg, bg and tmux_* skip it. The file is parsed, never executed:
 `name=#rrggbb` and `name = "#rrggbb"` lines count, `#` starts a comment line, `mode=dark|light`
 is read, anything else is ignored. A name comes from the file, a role else from the hue it
 follows when the file has that, else from the built-in palette. A missing or unreadable file, or
@@ -58,21 +61,39 @@ def _configured():
   return _conf[key]
 
 
-def huemax_path():
-  """Where the current huemax theme's palette lives. A relative XDG_STATE_HOME is invalid by
-  the XDG spec, so it is ignored, as huemax does."""
+def huemax_path(*folder):
+  """Where huemax keeps the palette of the current theme, or of another folder of its state. A
+  relative XDG_STATE_HOME is invalid by the XDG spec, so it is ignored, as huemax does."""
   state = os.environ.get("XDG_STATE_HOME", "")
   if not os.path.isabs(state):
     state = os.path.join(os.path.expanduser("~"), ".local", "state")
-  return os.path.join(state, "huemax", "current", "palette.env")
+  return os.path.join(state, "huemax", *(folder or ("current",)), "palette.env")
+
+
+def _readable(path):
+  return os.path.isfile(path) and os.access(path, os.R_OK)
+
+
+OWN = "swarmdeck's own huemax theme"
+
+
+def source(dashboard=True):
+  """(what decides the palette, its file or None for the built-in one), for the dashboard or for
+  the rest. A file that is set but not readable means the built-in palette, not a huemax one."""
+  for name, path in (("SWD_PALETTE", os.environ.get("SWD_PALETTE")), ("the palette setting", _configured())):
+    if path:
+      path = os.path.expanduser(path)
+      return name, path if _readable(path) else None
+  own = huemax_path("apps", "swarmdeck")
+  if dashboard and _readable(own):
+    return OWN, own
+  path = huemax_path()
+  return ("the current huemax theme", path) if _readable(path) else ("built-in Catppuccin Mocha", None)
 
 
 def palette_path():
-  """The palette file in use, or None for the built-in one. A file that is set but not
-  readable means the built-in palette, not the huemax one."""
-  path = os.environ.get("SWD_PALETTE") or _configured()
-  path = os.path.expanduser(path) if path else huemax_path()
-  return path if os.path.isfile(path) and os.access(path, os.R_OK) else None
+  """The dashboard's palette file, or None for the built-in palette."""
+  return source()[1]
 
 
 def _unquote(v):
@@ -111,10 +132,10 @@ def _merge(names):
           for name in BUILTIN}
 
 
-def _read():
+def _read(dashboard=True):
   """(names, mode, names in the file that are not ours or None for a Catppuccin file) for the
   active palette, cached on the file's identity."""
-  path = palette_path()
+  path = source(dashboard)[1]
   if path is None:
     return _merge({}), "dark", ()
   try:
@@ -123,7 +144,8 @@ def _read():
     if key not in _cache:
       with open(path, "r", encoding="utf-8", errors="replace") as f:
         names, mode = _parse(f.read())
-      _cache.clear()
+      for old in [k for k in _cache if k[0] == path]:
+        del _cache[old]
       if _is_catppuccin(names):
         _cache[key] = _merge({}), "dark", None
       else:
@@ -158,35 +180,53 @@ def hex(name):
   return load().get(name)
 
 
+def _split(h):
+  return None if h is None else (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
+
+
 def rgb(name):
-  h = hex(name)
-  if h is None:
-    return None
-  return int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
+  return _split(hex(name))
+
+
+def unset(name):
+  """The dashboard's colour where it asks for none: None, the terminal's own, but `name` (fg or bg)
+  with a theme of its own, which the terminal's background does not follow."""
+  return rgb(name) if source()[0] == OWN else None
+
+
+def look():
+  """Everything a cell's colour depends on. Another value means every cell has to be painted again."""
+  return source()[0] == OWN, load()
+
+
+# What lands on a background that is not the dashboard's
+
+def _rest(name):
+  return _read(dashboard=False)[0].get(name)
 
 
 def fg(name):
-  c = rgb(name)
+  c = _split(_rest(name))
   return "\x1b[39m" if c is None else "\x1b[38;2;%d;%d;%dm" % c
 
 
 def bg(name):
-  c = rgb(name)
+  c = _split(_rest(name))
   return "\x1b[49m" if c is None else "\x1b[48;2;%d;%d;%dm" % c
 
 
 def tmux_fg(name):
-  return "#[fg=%s]" % (hex(name) or "default")
+  return "#[fg=%s]" % (_rest(name) or "default")
 
 
 def tmux_bg(name):
-  return "#[bg=%s]" % (hex(name) or "default")
+  return "#[bg=%s]" % (_rest(name) or "default")
 
 
 def tmux_style(fg_name=None, bg_name=None):
   parts = []
   if fg_name:
-    parts.append("fg=" + (hex(fg_name) or "default"))
+    parts.append("fg=" + (_rest(fg_name) or "default"))
   if bg_name:
-    parts.append("bg=" + (hex(bg_name) or "default"))
+    parts.append("bg=" + (_rest(bg_name) or "default"))
   return "#[%s]" % ",".join(parts)

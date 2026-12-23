@@ -42,6 +42,19 @@ class FixtureCase(unittest.TestCase):
     os.symlink(os.path.join("themes", theme), os.path.join(root, "current"))
     return os.path.join(root, "current", "palette.env")
 
+  def own(self, text, theme="paper"):
+    """The same for swarmdeck alone, as `huemax set THEME --app swarmdeck` leaves it."""
+    folder = os.path.join(self.state, "huemax", "themes", theme)
+    apps = os.path.join(self.state, "huemax", "apps")
+    os.makedirs(folder)
+    os.makedirs(apps, exist_ok=True)
+    with open(os.path.join(folder, "palette.env"), "w") as f:
+      f.write(text)
+    link = os.path.join(apps, "swarmdeck")
+    os.symlink(os.path.join("..", "themes", theme), link + ".new")
+    os.replace(link + ".new", link)
+    return os.path.join(link, "palette.env")
+
 
 class ParseTest(FixtureCase):
   def names(self, text):
@@ -313,6 +326,81 @@ class HuemaxTest(FixtureCase):
     os.environ["SWD_PALETTE"] = os.path.join(self.tmp, "nope.env")
     self.assertIsNone(palette.palette_path())
     self.assertEqual(palette.hex("red"), palette.BUILTIN["red"])
+
+
+class OwnThemeTest(FixtureCase):
+  """huemax can give swarmdeck a theme of its own. The dashboard takes it; what lands on another
+  background (the tmux bar, a shell) stays with the current theme."""
+
+  def setUp(self):
+    super().setUp()
+    self.current = self.huemax("mode=dark\nred=#bf616a\nbg=#2e3440\nfg=#d8dee9\n")
+
+  def test_the_dashboard_takes_it(self):
+    path = self.own("mode=light\nred=#d20f39\n")
+    self.assertEqual((palette.palette_path(), palette.hex("red"), palette.mode()), (path, "#d20f39", "light"))
+    self.assertEqual((palette.load()["red"], palette.rgb("red")), ("#d20f39", (210, 15, 57)))
+
+  def test_tabs_tile_and_shell_output_do_not(self):
+    self.own("red=#d20f39\n")
+    self.assertEqual((palette.tmux_fg("red"), palette.tmux_bg("red")), ("#[fg=#bf616a]", "#[bg=#bf616a]"))
+    self.assertEqual(palette.tmux_style("red", "red"), "#[fg=#bf616a,bg=#bf616a]")
+    self.assertEqual((palette.fg("red"), palette.bg("red")), ("\x1b[38;2;191;97;106m", "\x1b[48;2;191;97;106m"))
+
+  def test_env_and_config_key_win_over_it_everywhere(self):
+    self.own("red=#d20f39\n")
+    path = os.path.join(self.tmp, "cfg.env")
+    with open(path, "w") as f:
+      f.write("red=#222222\n")
+    with open(self.conf, "w") as f:
+      f.write("palette=%s\n" % path)
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#222222", "#[fg=#222222]"))
+    self.assertIsNone(palette.unset("bg"))
+    self.palette("red=#111111\n")
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#111111", "#[fg=#111111]"))
+
+  def test_a_change_is_picked_up_and_so_is_its_end(self):
+    self.assertEqual(palette.hex("red"), "#bf616a")
+    link = os.path.dirname(self.own("red=#d20f39\n"))
+    self.assertEqual(palette.hex("red"), "#d20f39")
+    self.own("red=#fb4934\n", theme="gruvbox-dark")
+    self.assertEqual(palette.hex("red"), "#fb4934")
+    os.remove(link)
+    self.assertEqual(palette.hex("red"), "#bf616a")
+
+  def test_a_link_to_a_theme_that_is_gone_means_the_current_one(self):
+    shutil.rmtree(os.path.realpath(os.path.dirname(self.own("red=#d20f39\n"))))
+    self.assertEqual((palette.palette_path(), palette.hex("red")), (self.current, "#bf616a"))
+
+  def test_without_a_current_theme_the_rest_is_built_in(self):
+    os.remove(os.path.dirname(self.current))
+    self.own("red=#d20f39\n")
+    self.assertEqual((palette.hex("red"), palette.tmux_fg("red")), ("#d20f39", "#[fg=#f38ba8]"))
+
+  def test_only_with_its_own_theme_the_dashboard_paints_its_ground(self):
+    # Text for a light theme on a dark terminal cannot be read
+    grid = cells.Grid(2, 1)
+    grid.put(0, 0, "a")
+    self.assertNotIn("8;2;", cells.to_ansi(grid))
+    self.own("bg=#eff1f5\nfg=#4c4f69\n")
+    out = cells.to_ansi(grid)
+    self.assertIn("38;2;76;79;105;48;2;239;241;245ma", out)
+    self.assertNotIn("49m", out)
+
+  def test_both_palettes_stay_cached(self):
+    self.own("red=#d20f39\n")
+    both = lambda: (palette.hex("red"), palette.tmux_fg("red"))
+    want = both()
+    with mock.patch.object(palette, "_parse", side_effect=AssertionError("read again")):
+      self.assertEqual(both(), want)
+
+  def test_the_look_changes_with_the_colours_and_with_the_ground(self):
+    before = palette.look()
+    self.assertEqual(palette.look(), before)
+    with open(self.current) as f:
+      same = f.read()
+    self.own(same)
+    self.assertNotEqual(palette.look(), before)
 
 
 class HelperTest(FixtureCase):
