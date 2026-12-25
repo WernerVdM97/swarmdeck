@@ -38,7 +38,7 @@ from . import store
 RETAIN_DAYS = 30  # a day older than this is pruned: today and 30 days back stay
 MAX_SESSIONS = 200  # per day file
 MAX_CALLS = 500  # per day file
-MAX_INDEX = 256
+MAX_INDEX = 896
 MAX_ID = 100
 MAX_MODEL = 40
 MAX_MODELS = 8  # by_model buckets per day entry; growth on a ninth counts for the entry's model

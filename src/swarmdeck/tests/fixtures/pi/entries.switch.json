@@ -1,0 +1,12 @@
+[
+  {"type": "model_change", "id": "728322d7", "parentId": null, "provider": "mock"},
+  {"type": "thinking_level_change", "id": "5bc60dad", "parentId": "728322d7"},
+  {"type": "message", "id": "338ced79", "parentId": "5bc60dad", "message": {"role": "system"}},
+  {"type": "message", "id": "70252601", "parentId": "338ced79", "message": {"role": "user"}},
+  {"type": "message", "id": "e915e518", "parentId": "70252601", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}},
+  {"type": "message", "id": "5621a0ee", "parentId": "e915e518", "message": {"role": "toolResult", "toolName": "bash"}},
+  {"type": "message", "id": "e20bb434", "parentId": "5621a0ee", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}},
+  {"type": "message", "id": "89201a3d", "parentId": "e20bb434", "message": {"role": "system"}},
+  {"type": "message", "id": "6bd7165b", "parentId": "89201a3d", "message": {"role": "user"}},
+  {"type": "message", "id": "c7b26c20", "parentId": "6bd7165b", "message": {"role": "assistant", "model": "other", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0024000000000000002, "output": 0.00015, "cacheRead": 5.9999999999999995e-05, "cacheWrite": 0, "total": 0.0026100000000000003, "totalFromProvider": false}}}}
+]

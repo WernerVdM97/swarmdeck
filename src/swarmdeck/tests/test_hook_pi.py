@@ -18,7 +18,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
-from swarmdeck import store  # noqa: E402
+from swarmdeck import ledger, store  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 FIXTURES = os.path.join(HERE, "fixtures", "pi")
@@ -543,6 +543,335 @@ class ProcessTest(PiBase):
     self.fire("session_shutdown.quit")
     self.assertEqual(self.state(), "gone")
     self.assertLess(len(self.sent()), 5)
+
+
+def entries(name):
+  return fx("entries." + name)
+
+
+class SpendBase(PiBase):
+  """What a session spent, from entries recorded with mock models (USD per million tokens:
+  input 1, output 10, cache read 0.1; "other" 3, 15 and 0.3; "free" nothing)."""
+
+  KEYS = ("tokens_in", "tokens_out", "cache_read", "cache_write", "usd")
+
+  def entry(self, agent_id=SID):
+    with mock.patch.dict(os.environ, {"SWD_STATE_DIR": self.root}):
+      return ledger._load_day(ledger.day_of())["sessions"].get(agent_id, {})
+
+  def spent(self, agent_id=SID):
+    e = self.entry(agent_id)
+    return tuple(e.get(k, 0) for k in self.KEYS)
+
+  def open(self, entries=(), i="a", fixture="session_start", **ctx):
+    self.load(i)
+    return self.fire(fixture, i, entries=list(entries), **ctx)
+
+  def run_of(self, entries, i="a", **ctx):
+    self.fire("agent_start", i, **ctx)
+    self.fire("message_end.stop", i, entries=entries, **ctx)
+    self.fire("agent_settled", i, entries=entries, **ctx)
+
+
+class SpendTest(SpendBase):
+  def test_a_priced_run_is_booked(self):
+    self.open(model="mock")
+    self.run_of(entries("priced"), model="mock")
+    self.assertEqual(self.spent(), (1600, 20, 400, 0, 0.00184))
+    self.assertEqual(self.entry()["by_model"]["mock"]["tokens_in"], 1600)
+    self.assertEqual((self.entry()["source"], self.entry()["turns"]), ("pi", 1))
+    r = self.rec()
+    self.assertEqual((r["model"], r["tokens_in"], r["tokens_out"], r["tokens_cr"]), ("mock", 2000, 20, 400))
+
+  def test_a_model_without_a_price_sends_tokens_and_no_usd(self):
+    self.open(model="free")
+    self.run_of(entries("unpriced"), model="free")
+    self.assertEqual(self.spent(), (1600, 20, 400, 0, 0))
+    for e in self.sent():
+      self.assertNotIn("usd", e)
+
+  def test_a_switch_of_model_counts_under_each(self):
+    all_ = entries("switch")
+    first = all_[:[n for n, e in enumerate(all_) if e.get("message", {}).get("role") == "assistant"][1] + 1]
+    self.open(model="mock")
+    self.run_of(first, model="mock")
+    self.run_of(all_, model="other")
+    by = self.entry()["by_model"]
+    self.assertEqual({m: (b["tokens_in"], b["usd"]) for m, b in by.items()},
+                     {"mock": (1600, 0.00184), "other": (800, 0.00261)})
+
+  def test_a_prompt_after_a_switch_names_the_model_picked(self):
+    self.open(entries("priced"), model="mock")
+    self.fire("agent_start", entries=entries("priced"), model="other")
+    self.assertEqual(self.sent()[-1]["model"], "other")
+
+  def test_the_model_is_named_as_stats_shows_it(self):
+    for n, (given, want) in enumerate((("deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
+                                       ("anthropic/claude-opus-4-6", "opus"), ("claude-sonnet-5", "sonnet"),
+                                       ("gpt-9", "gpt-9"))):
+      self.open(i="i%d" % n, model=given, sessionId="s%d" % n)
+      self.assertEqual(self.sent()[-1]["model"], want, given)
+
+  def test_a_resume_is_a_start_and_not_spend(self):
+    old = entries("priced")
+    self.open(old)
+    self.assertEqual(self.spent(), (0, 0, 0, 0, 0))
+    self.assertEqual(self.sent()[0]["usd"], 0.00184)
+    self.run_of(old + [dict(old[-1], id="new1", parentId=old[-1]["id"])])
+    self.assertEqual(self.spent(), (800, 10, 200, 0, 0.00092))
+
+  def test_a_fork_is_a_start_and_not_spend(self):
+    old = entries("fork")
+    self.open(old, fixture="session_start.new")
+    new = fx("session_start.new")["ctx"]["sessionId"]
+    self.fire("session_shutdown.quit", entries=old, sessionId=new)
+    self.assertEqual(self.spent(new), (0, 0, 0, 0, 0))
+
+  def test_a_compaction_counts_as_pi_counts_it(self):
+    self.open()
+    self.run_of(entries("compact"))
+    # get_session_stats of the recorded session: 4000, 50, 1000, 0.0046
+    self.assertEqual(self.spent(), (4000, 50, 1000, 0, 0.0046))
+
+  def test_moving_in_the_tree_neither_lowers_nor_repeats(self):
+    old = entries("priced")
+    self.open()
+    self.run_of(old)
+    back = old[-3]["id"]  # before the last two entries
+    self.fire("session_before_tree", entries=old)
+    summary = {"type": "branch_summary", "id": "sum1", "parentId": back, "usage": old[-1]["message"]["usage"]}
+    self.run_of(old + [summary])
+    self.fire("agent_start", entries=old + [summary], leaf=back)
+    self.fire("agent_settled", entries=old + [summary], leaf=back)
+    self.assertEqual(self.spent(), (2400, 30, 600, 0, 0.00276))
+    self.assertEqual(self.sent()[-1]["tokens_in"], 2400)
+
+  def test_what_is_left_behind_in_the_tree_is_counted_before_the_move(self):
+    old = entries("priced")
+    self.open()
+    self.fire("session_before_tree", entries=old)
+    self.fire("session_shutdown.quit", entries=old, leaf=old[1]["id"])
+    self.assertEqual(self.spent()[0], 1600)
+
+  def test_tool_results_and_appended_usage_count(self):
+    self.open()
+    self.run_of(entries("paid"))
+    # two answers, the tool's own 30 and the 70 it appended: 0.00184 + 0.003 + 0.007
+    self.assertEqual(self.spent(), (1700, 30, 400, 0, 0.01184))
+
+  def test_a_tool_end_carries_totals_only_when_they_changed(self):
+    old = entries("priced")
+    self.open()
+    self.fire("agent_start")
+    for n in range(2):
+      self.fire("tool_execution_start", entries=old, event={"toolCallId": "c%d" % n})
+      self.fire("tool_execution_end", entries=old, event={"toolCallId": "c%d" % n})
+    ends = [e for e in self.sent() if e["event"] == "tool_end"]
+    self.assertEqual([("tokens_in" in e, "model" in e) for e in ends], [(True, True), (False, False)])
+    for e in self.sent():
+      if e["event"] == "tool_start":
+        self.assertNotIn("tokens_in", e)
+
+  def test_a_tool_shown_again_after_a_dialog_is_one_call(self):
+    self.open()
+    self.fire("agent_start")
+    for name in ("tool_execution_start.open_dialog", "ui_prompt_start.confirm", "ui_prompt_end.confirm",
+                 "tool_execution_end.open_dialog", "agent_settled"):
+      self.fire(name)
+    self.assertEqual(self.entry()["tools"], 1)
+
+  def test_print_with_spawn_and_end_alone(self):
+    self.open(fixture="session_start.print")
+    self.fire("session_shutdown.quit", entries=entries("priced"), sessionId=SUB)
+    self.assertEqual(self.spent(SUB), (1600, 20, 400, 0, 0.00184))
+
+  def test_a_reload_counts_nothing_twice(self):
+    old = entries("priced")
+    self.open()
+    self.run_of(old)
+    self.fire("session_shutdown.reload", entries=old)
+    self.open(old, i="b", fixture="session_start.reload")
+    self.fire("session_shutdown.quit", "b", entries=old)
+    self.assertEqual(self.spent(), (1600, 20, 400, 0, 0.00184))
+
+  def tokens_by_model(self):
+    return {m: b["tokens_in"] for m, b in self.entry()["by_model"].items() if b.get("tokens_in")}
+
+  def used(self, model="tiny"):
+    """The priced entries and a usage entry of another model after them."""
+    old = entries("priced")
+    usage = {"input": 100, "output": 1, "cost": {"total": 0.001}}
+    return old + [{"type": "usage", "id": "u9", "parentId": old[-1]["id"], "model": model, "usage": usage}]
+
+  def test_a_usage_entry_does_not_take_over_the_model(self):
+    self.open(model="mock")
+    self.run_of(self.used(), model="mock")
+    self.assertEqual(self.tokens_by_model(), {"mock": 1700})
+    self.assertEqual(self.entry()["model"], "mock")
+
+  def test_a_usage_entry_names_the_model_when_none_is_known(self):
+    self.open(self.used()[-1:], model=None)
+    self.assertEqual(self.sent()[-1]["model"], "tiny")
+
+  def test_the_model_that_spent_is_named_not_the_one_picked_since(self):
+    self.open(model="mock")
+    self.run_of(entries("priced"), model="other")
+    self.assertEqual(self.tokens_by_model(), {"mock": 1600})
+
+  def test_a_tool_end_with_totals_is_not_cancelled_in_the_queue(self):
+    self.fake_swd("#!/bin/sh\nsleep 0.3\n" + self.SWD.split("\n", 1)[1] % {"log": self.log, "swd": SWD_BIN})
+    self.open()
+    self.fire("agent_start", drain=False)
+    self.fire("tool_execution_start", drain=False)
+    self.fire("tool_execution_end", entries=entries("priced"))
+    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "tool_end"])
+    self.assertEqual(self.sent()[-1]["tokens_in"], 1600)
+
+  def test_tool_result_details_of_another_shape_lose_nothing(self):
+    usage = {"input": 100, "output": 1, "cost": {"total": 0.5}}
+    shapes = [3, {"a": 1}, "x", [None], [{"results": 3}], [{"results": [None]}],
+              [{"results": [{"usage": usage, "sessionFile": 0}]}]]
+    old = entries("priced")
+    for n, shape in enumerate(shapes):
+      old.append({"type": "message", "id": "bad%d" % n, "parentId": old[-1]["id"],
+                  "message": {"role": "toolResult", "usage": usage, "details": {"completions": shape}}})
+    self.open()
+    self.run_of(old)
+    self.assertEqual(self.spent(), (2300, 27, 400, 0, 3.50184))
+
+  def test_broken_usage_counts_nothing(self):
+    bad = [{"type": "usage", "id": "u1", "parentId": None,
+            "usage": {"input": -5, "output": "x", "cacheRead": None, "cost": {"total": -1}}},
+           {"type": "usage", "id": "u2", "parentId": "u1", "usage": {}}]
+    self.open(bad)
+    e = self.sent()[0]
+    self.assertEqual([e[k] for k in self.KEYS[:4]], [0, 0, 0, 0])
+    self.assertNotIn("usd", e)
+
+
+class QuitTest(SpendBase):
+  """Quitting while an event is still being stored."""
+
+  # sits between the day and the index write of a `done`: killed there, `end` books the growth again
+  SLOW = """#!%(python)s
+import io, sys, time
+sys.path.insert(0, %(src)r)
+from swarmdeck import cli, ledger
+body, real, slept = sys.stdin.read(), ledger._write_json, []
+def write(path, obj):
+  real(path, obj)
+  if not slept and '"event":"done"' in body and not path.endswith(ledger.INDEX_FILE):
+    slept.append(True)
+    open(%(mark)r, "w").close()
+    time.sleep(0.4)
+ledger._write_json = write
+sys.stdin = io.StringIO(body)
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+  def wait_for(self, path):
+    deadline = time.time() + 10
+    while not (os.path.exists(path) and os.path.getsize(path)):
+      self.assertLess(time.time(), deadline, "swd did not get there")
+      time.sleep(0.01)
+
+  def test_an_event_being_stored_is_let_finish_and_books_once(self):
+    mark = os.path.join(self.tmp, "written")
+    self.fake_swd(self.SLOW % {"python": sys.executable, "src": os.path.join(ROOT, "src"), "mark": mark})
+    self.open(model="mock")
+    self.fire("agent_start", model="mock")
+    self.fire("agent_settled", drain=False, entries=entries("priced"), model="mock")
+    deadline = time.time() + 10
+    while not os.path.exists(mark):
+      self.assertLess(time.time(), deadline, "done was not stored")
+      time.sleep(0.01)
+    reply = self.fire("session_shutdown.quit", entries=entries("priced"), model="mock")
+    self.assertLess(reply["ms"], 1500)
+    self.assertEqual(self.spent(), (1600, 20, 400, 0, 0.00184))
+    self.assertEqual(self.state(), "gone")
+
+  def test_a_hanging_event_does_not_keep_end_back_and_is_killed(self):
+    pidfile = os.path.join(self.tmp, "pid")
+    self.fake_swd('#!/bin/sh\nbody=$(cat)\ncase $body in *\'"event":"prompt"\'*) echo $$ > "%s"; exec sleep 30;; esac\n'
+                  'printf %%s "$body" | "%s" "$@"\n' % (pidfile, SWD_BIN))
+    self.load()
+    self.fire("session_start")
+    self.fire("agent_start", drain=False)
+    self.wait_for(pidfile)
+    with open(pidfile) as f:
+      pid = int(f.read())
+    self.addCleanup(lambda: subprocess.call(["kill", "-9", str(pid)], stderr=subprocess.DEVNULL))
+    reply = self.fire("session_shutdown.quit", drain=False)
+    self.assertLess(reply["ms"], 3000)
+    self.assertEqual(self.state(), "gone")
+    deadline = time.time() + 1
+    while subprocess.call(["kill", "-0", str(pid)], stderr=subprocess.DEVNULL) == 0:
+      self.assertLess(time.time(), deadline, "the hanging swd is still running")
+      time.sleep(0.01)
+
+
+class BackgroundSpendTest(SpendBase):
+  """A background run of pi-subagents books its own session, and `bg_wait` hands its usage to
+  the parent as well."""
+
+  def child(self, marked=True, headed=SUB):
+    path = os.path.join(self.tmp, "child.jsonl")
+    lines = [{"type": "session", "id": SUB}] + entries("child")
+    if marked:
+      lines.append({"type": "custom", "customType": "swarmdeck", "data": {"session": headed},
+                    "id": "mark", "parentId": lines[-1]["id"]})
+    with open(path, "w") as f:
+      f.write("".join(json.dumps(e) + "\n" for e in lines))
+    return path
+
+  def waited(self, path):
+    text = json.dumps(entries("wait")).replace("{CHILD}", path)
+    self.open()
+    self.run_of(json.loads(text))
+    return self.spent()
+
+  # the parent's own three answers, and with them the child's two
+  OWN = (2400, 30, 600, 0, 0.00276)
+  WITH_CHILD = (4000, 50, 1000, 0, 0.0046)
+
+  def test_a_child_that_books_itself_is_left_out(self):
+    self.assertEqual(self.waited(self.child()), self.OWN)
+
+  def test_a_child_without_the_adapter_counts_in_the_parent(self):
+    self.assertEqual(self.waited(self.child(marked=False)), self.WITH_CHILD)
+
+  def test_a_mark_copied_from_another_session_says_nothing(self):
+    self.assertEqual(self.waited(self.child(headed=SID)), self.WITH_CHILD)
+
+  def test_a_child_file_that_is_gone_counts_as_booked_by_the_child(self):
+    self.assertEqual(self.waited(os.path.join(self.tmp, "none.jsonl")), self.OWN)
+
+  def test_a_child_file_that_cannot_be_read_counts_as_booked_by_the_child(self):
+    self.assertEqual(self.waited(self.tmp), self.OWN)
+
+  def with_parent(self):
+    self.driver(env={"SWD_PI_SESSION": "%d:%s" % (os.getpid(), SID)})
+
+  def test_a_headless_session_without_a_parent_marks_nothing(self):
+    self.assertEqual(self.open(fixture="session_start.print")["appended"], [])
+
+  def test_a_headless_session_marks_itself_once(self):
+    self.with_parent()
+    reply = self.open(fixture="session_start.print")
+    self.assertEqual(reply["appended"], [{"type": "custom", "customType": "swarmdeck", "data": {"session": SUB}}])
+    old = entries("child") + [dict(reply["appended"][0], id="mark", parentId=None)]
+    self.assertEqual(self.open(old, i="b", fixture="session_start.print")["appended"], [])
+
+  def test_a_child_that_outlived_its_parent_marks_itself(self):
+    done = subprocess.Popen(["true"])
+    done.wait()
+    self.driver(env={"SWD_PI_SESSION": "%d:%s" % (done.pid, SID)})
+    reply = self.open(fixture="session_start.print")
+    self.assertEqual([e["data"] for e in reply["appended"]], [{"session": SUB}])
+    self.assertNotIn("parent", self.rec(SUB))
+
+  def test_a_tui_session_marks_nothing(self):
+    self.assertEqual(self.open()["appended"], [])
 
 
 class SessionsTest(PiBase):

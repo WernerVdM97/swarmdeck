@@ -30,7 +30,7 @@ swd emit --id SESSION --event prompt --pane "$TMUX_PANE" --cwd "$PWD" --pid "$AG
 echo '{"id":"SESSION","event":"tool_start","tool":"Bash","tool_id":"t1"}' | swd emit -
 ```
 
-Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from stdin first, and flags override it. A flag takes `--name value` or `--name=value`; `--headless` alone means true.
+Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from stdin first, and flags override it. A flag takes `--name value` or `--name=value`; a boolean one alone (`--headless`, `--again`) means true.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -51,10 +51,26 @@ Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from
 | `progress` | number or text | for example `2/5` |
 | `estimate` | number | estimated completion, in percent |
 | `context` | number | context window use, in percent |
+| `model` | string | the model id as `swd stats` should show it, short and without the provider |
+| `usd`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write` | number | the session's running totals, see [Spend](#spend); `tokens_in` is without the cache |
+| `again` | boolean | a `tool_start` that shows a call again after a dialog, not a new call |
 
 Unknown flags are an error; unknown JSON keys are kept on the record unless swd owns them. The state machine's own fields (`state`, `state_since`, `tool_since`, `ticks`, `est` and the like) cannot be set from outside.
 
 Exit codes: `0` done, including events that were stale or ignored; `1` an internal failure (the state directory is unwritable, say); `2` invalid input, with one line on stderr. Both non-zero codes are for the adapter's own log: it must not pass them on to the agent.
+
+## Spend
+
+A session that sends any of the totals, or `model`, goes into the usage ledger ([docs/ledger.md](docs/ledger.md)): `swd stats` and today's spend.
+
+- Totals are cumulative for the session, never the last message's. Only growth counts, and a total that goes down counts nothing.
+- The first sighting of a session is its starting point, not spend. Send them with `spawn`: 0 for a new session, what it had spent already for a resumed or forked one.
+- Without a price send the tokens and no `usd`.
+- A switch of model counts under each: send `model` with the totals, naming the model that did the spending.
+- Send them with any event; `spawn` and `end` alone are enough. On such events `prompt` also counts a turn, and `done`, `error`, `interrupt` and `end` book the run's tool calls (its `tool_start`s) and active time. An event with neither totals nor `model` books nothing.
+- A spend must be sent once. If a parent is handed the usage of a subagent that has its own session on the deck, leave it out of the parent's totals.
+
+A bad value (negative, not a number, absurdly large) is dropped and the event still applies. An older swd keeps the unknown JSON keys and books nothing.
 
 ## Behaviour rules
 

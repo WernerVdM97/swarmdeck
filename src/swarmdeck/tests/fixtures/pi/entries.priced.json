@@ -1,0 +1,9 @@
+[
+  {"type": "model_change", "id": "b36ac1a9", "parentId": null, "provider": "mock"},
+  {"type": "thinking_level_change", "id": "a4e30e8e", "parentId": "b36ac1a9"},
+  {"type": "message", "id": "8507faab", "parentId": "a4e30e8e", "message": {"role": "system"}},
+  {"type": "message", "id": "121c2547", "parentId": "8507faab", "message": {"role": "user"}},
+  {"type": "message", "id": "6ab45de9", "parentId": "121c2547", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}},
+  {"type": "message", "id": "c98a71a4", "parentId": "6ab45de9", "message": {"role": "toolResult", "toolName": "bash"}},
+  {"type": "message", "id": "37baf1d8", "parentId": "c98a71a4", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}}
+]

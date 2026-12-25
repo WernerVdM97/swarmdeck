@@ -23,6 +23,7 @@ syncBuiltinESMExports();
 
 const { default: extension } = await import(process.argv[2]);
 const instances = new Map();
+let appended = []; // what the adapter added to the session
 const drain = () => new Promise((resolve) => (open ? idle.push(resolve) : resolve()));
 
 function context(c) {
@@ -30,7 +31,15 @@ function context(c) {
     mode: c.mode,
     hasUI: c.hasUI,
     cwd: c.cwd,
-    sessionManager: { getSessionId: () => c.sessionId, getSessionName: () => c.name },
+    model: c.model ? { id: c.model } : undefined,
+    sessionManager: {
+      getSessionId: () => c.sessionId,
+      getSessionName: () => c.name,
+      // the recorded entries of the session, the last one being the leaf unless `leaf` says so
+      getEntries: () => [...(c.entries ?? [])],
+      getLeafId: () => (c.leaf !== undefined ? c.leaf : c.entries?.at(-1)?.id ?? null),
+      getEntry: (id) => c.entries?.find((e) => e.id === id),
+    },
     getContextUsage: () => c.usage,
   };
 }
@@ -46,7 +55,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (cmd.op === "load") {
       const handlers = new Map();
       instances.set(cmd.i, handlers);
-      extension({ on: (name, fn) => handlers.set(name, fn) });
+      extension({
+        on: (name, fn) => handlers.set(name, fn),
+        appendEntry: (customType, data) => appended.push({ type: "custom", customType, data }),
+      });
     } else if (cmd.op === "fire") {
       const fn = instances.get(cmd.i).get(cmd.event.type);
       const returned = fn?.(cmd.event, context(cmd.ctx));
@@ -59,6 +71,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply.thrown = String(e);
   }
   reply.env = process.env.SWD_PI_SESSION;
+  reply.appended = appended.splice(0);
   process.stdout.write(JSON.stringify(reply) + "\n");
 }
 clearInterval(alive);

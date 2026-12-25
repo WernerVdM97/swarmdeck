@@ -22,7 +22,6 @@ custom or ai title, at a prompt and at Stop), todos (the agent's own task list),
 """
 import hashlib
 import json
-import math
 import os
 import re
 import signal
@@ -30,6 +29,7 @@ import sys
 import time
 
 from . import bg_claude, emit, home, state, store
+from .emit import gap as _gap  # noqa: F401  (used by tests)
 
 QUESTION_TOOL = "AskUserQuestion"
 AGENT_TOOLS = frozenset(["Agent", "Task"])
@@ -294,7 +294,7 @@ def _turn_over(ts, fields=None):
   and `fields`. Nothing when a later end is stored already."""
   def fn(rec):
     at = rec.get("bg_at")
-    return {} if _is_num(at) and ts < at else dict(fields or {}, bg_at=ts)
+    return {} if emit.is_num(at) and ts < at else dict(fields or {}, bg_at=ts)
   return fn
 
 
@@ -551,7 +551,7 @@ def _apply_state(op, alerts=None, launch=None):
       ev = op["adjust"](rec, dict(ev))
       if ev is None:
         return rec
-    flush = _flush_of(rec, ev["ts"]) if op.get("flush") else None
+    flush = emit.flush_of(rec, ev["ts"]) if op.get("flush") else None
     if flush and flush[0]:
       # marked in the update that ends the run: whoever stores it owns the flush
       ev = dict(ev, tools_noted=flush[2], sub_noted=flush[3])
@@ -615,40 +615,9 @@ def _end_children(parent_id, ts):
   return changed
 
 
-MAX_COUNT = 10 ** 12
-
-
-def _is_num(v):
-  return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def _count(v):
-  """A counter as a whole number from 0 to MAX_COUNT; anything else is 0."""
-  return int(min(max(v, 0), MAX_COUNT)) if _is_num(v) else 0
-
-
-def _gap(rec, count, noted):
-  return max(0, _count(rec.get(count)) - _count(rec.get(noted)))
-
-
-def _flush_of(rec, ts):
-  """(tool calls, active seconds, ticks, sub_ticks) a record owes the ledger when its run
-  ends, or None. Worked out under the lock that stores the run end. Never raises."""
-  try:
-    if rec is None:
-      return None
-    ticks, subs = _count(rec.get("ticks")), _count(rec.get("sub_ticks"))
-    n = max(0, ticks - _count(rec.get("tools_noted"))) + max(0, subs - _count(rec.get("sub_noted")))
-    since = rec.get("run_since")
-    secs = ts - since if rec.get("state") in _ACTIVE and _is_num(since) and ts > since else 0
-    return (n, secs, ticks, subs) if n or secs else None
-  except Exception:
-    return None
-
-
 def _note_ledger(name, payload, sid, ops, ts):
   """Count a turn at a prompt; at the end of a run write the tool calls and active time the
-  run-end op owned (see _flush_of) to the usage ledger. A tool start only bumps a counter on
+  run-end op owned (see emit.flush_of) to the usage ledger. A tool start only bumps a counter on
   the record, so PreToolUse never touches the ledger. The ledger module is imported only when
   there is something to write. Never raises."""
   try:
@@ -656,13 +625,7 @@ def _note_ledger(name, payload, sid, ops, ts):
       from . import ledger
       ledger.note_turn(sid, now=ts)
     for op in ops:
-      n, secs = op.get("flushed") or (0, 0)
-      if n or secs:
-        from . import ledger
-        if n:
-          ledger.note_tool(sid, n, now=ts)
-        if secs:
-          ledger.note_active(sid, secs, now=ts)
+      emit.note_flushed(sid, *(op.get("flushed") or (0, 0)), ts=ts)
   except Exception:
     pass
 

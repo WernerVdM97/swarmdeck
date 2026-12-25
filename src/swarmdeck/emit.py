@@ -2,6 +2,9 @@
 
 Exit codes: 0 done (including stale or ignored events), 1 internal failure,
 2 invalid input. Never raises: an adapter must not break an agent session.
+
+For a session that sends its running totals or model, those and its runs, tools and active time
+also go to the usage ledger.
 """
 import errno
 import fcntl
@@ -20,12 +23,16 @@ EVENTS = frozenset(["spawn", "prompt", "tool_start", "tool_end", "compact", "com
 _FLAGS = {
   "id": str, "event": str, "ts": float, "pane": str, "pid": int, "window": str,
   "cwd": str, "parent": str, "headless": bool, "tool": str, "kind": str,
-  "label": str, "source": str, "tool_id": str, "bg": str,
-  "progress": "num", "estimate": "num", "context": "num",
+  "label": str, "source": str, "tool_id": str, "bg": str, "again": bool,
+  "progress": "num", "estimate": "num", "context": "num", "model": str,
+  "usd": "num", "tokens_in": "num", "tokens_out": "num", "cache_read": "num", "cache_write": "num",
 }
 _STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id", "bg")
 _ALIASES = {"tool-id": "tool_id"}
 MAX_PID = 2 ** 31 - 1
+MAX_COUNT = 10 ** 12
+# A run is over: its tools and active time are owed to the ledger
+RUN_ENDS = frozenset(["done", "error", "interrupt", "end"])
 
 FUTURE_SLACK = 5
 PUBLISH_WAIT = 1.0  # seconds a publisher waits for another one before skipping
@@ -361,9 +368,89 @@ def deliver_alerts(box):
     pass
 
 
-def apply(ev, box=None):
+def is_num(v):
+  return _is_num(v) and math.isfinite(v)
+
+
+def count(v):
+  """A counter as a whole number from 0 to MAX_COUNT; anything else is 0."""
+  return int(min(max(v, 0), MAX_COUNT)) if is_num(v) else 0
+
+
+def gap(rec, key, noted):
+  return max(0, count(rec.get(key)) - count(rec.get(noted)))
+
+
+def flush_of(rec, ts):
+  """(tool calls, active seconds, ticks, sub_ticks) a record owes the ledger when its run
+  ends, or None. Worked out under the lock that stores the run end. Never raises."""
+  try:
+    if rec is None:
+      return None
+    ticks, subs = count(rec.get("ticks")), count(rec.get("sub_ticks"))
+    n = gap(rec, "ticks", "tools_noted") + gap(rec, "sub_ticks", "sub_noted")
+    since = rec.get("run_since")
+    secs = ts - since if rec.get("state") in state._ACTIVE and is_num(since) and ts > since else 0
+    return (n, secs, ticks, subs) if n or secs else None
+  except Exception:
+    return None
+
+
+def note_flushed(sid, n, secs, ts):
+  """Write what flush_of worked out."""
+  if n or secs:
+    from . import ledger
+    if n:
+      ledger.note_tool(sid, n, now=ts)
+    if secs:
+      ledger.note_active(sid, secs, now=ts)
+
+
+def take_totals(ev):
+  """Take the session's running totals out of ev and give them the record's names (as the
+  statusline feed writes them: tokens_in includes the cache). Returns them in the ledger's.
+  A bad value is dropped: it must not cost the event."""
+  model = ev.pop("model", None)
+  raw = {k: ev.pop(k) for k in ("usd", "tokens_in", "tokens_out", "cache_read", "cache_write")
+         if k in ev}
+  totals = {}
+  if raw or model is not None:
+    from . import ledger
+    for k, v in raw.items():
+      if state.finite_number(v) and 0 <= v <= (ledger.MAX_USD if k == "usd" else ledger.MAX_TOKENS):
+        totals[k] = v if k == "usd" else int(v)
+    if isinstance(model, str) and model:
+      ev["model"] = model[:ledger.MAX_MODEL]
+  read, write = totals.get("cache_read", 0), totals.get("cache_write", 0)
+  for k, v in (("tokens_in", totals.get("tokens_in", 0) + read + write),
+               ("tokens_out", totals.get("tokens_out")), ("tokens_cr", read), ("tokens_cw", write)):
+    if v:
+      ev[k] = v
+  return totals
+
+
+def book(ev, totals, ran):
+  """The event's part of the usage ledger; ran is None for one without totals or model.
+  Never raises."""
+  try:
+    if ran is None:
+      return
+    from . import ledger
+    sid, ts = ev["id"], ev.get("ts")
+    ledger.note_session(sid, now=ts, baseline=True, source=ev.get("source"),
+                        model=ev.get("model"), **totals)
+    if ran.get("turn"):
+      ledger.note_turn(sid, now=ts)
+    if ran.get("flushed"):
+      note_flushed(sid, *ran["flushed"], ts)
+  except Exception:
+    pass
+
+
+def apply(ev, box=None, ran=None):
   """Apply a validated event under the agent's lock. Returns the status, or None if the
-  record did not change. `box` collects alerts that fell due (see stage_alert)."""
+  record did not change. `box` collects alerts that fell due (see stage_alert). `ran` collects
+  what the ledger is owed (see book); swd's own events pass none."""
   seen = {}
 
   def fn(rec):
@@ -371,8 +458,13 @@ def apply(ev, box=None):
     if e.get("ts") is None:
       # stamped under the lock so it is never older than what is stored
       e = dict(ev, ts=max(time.time(), rec["ts"] if rec else 0))
+    flush = flush_of(rec, e["ts"]) if ran is not None and e["event"] in RUN_ENDS else None
+    if flush and flush[0]:
+      e = dict(e, tools_noted=flush[2], sub_noted=flush[3])
     status, new = state.apply_event(rec, e)
     seen["status"] = None if new is rec else status
+    if flush and status in ("applied", "gone"):
+      ran["flushed"] = flush[:2]
     if new is rec or e["event"] == "seen":  # the user's doing: it says nothing about the agent
       return new
     return home.pin(new, first=(rec or {}).get("cwd"))
@@ -395,13 +487,18 @@ def run(argv, stdin=None, publish=None):
     sys.stderr.write("swd emit: invalid input (%s)\n" % type(e).__name__)
     return 2
   try:
+    totals = take_totals(ev)
     stamp_socket(ev)
-    box = {}
-    changed = apply(ev, box) is not None
+    # only a session that reports totals or a model is booked
+    box, ran = {}, {} if totals or ev.get("model") else None
+    changed = apply(ev, box, ran) is not None
+    if ran is not None:
+      ran["turn"] = changed and ev["event"] == "prompt"
   except Exception as e:
     sys.stderr.write("swd emit: %s\n" % _first_line(e))
     return 1
   deliver_alerts(box)
   if changed:
     safe_publish(publish=publish)
+  book(ev, totals, ran)
   return 0

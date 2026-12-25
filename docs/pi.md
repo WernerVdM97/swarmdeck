@@ -20,9 +20,17 @@ pi install ~/.local/share/swarmdeck/current/integrations/pi
 | `ui_prompt_start` during a run: `confirm`, `input`, `editor`, `select`, `custom` | `wait` (`permission`, `input`, `input`, `question`, `question`) until `ui_prompt_end`; then the tool in flight shows again. A `custom` one counts only when a tool is in flight as it opens, and its wait ends with the last tool in flight |
 | `session_before_compact`; `session_compact`, `session_compact_failed` | `compact`; `compact_end` |
 | `agent_settled` | `done`, `interrupt` after Escape, `error` when the last answer failed |
-| `session_shutdown`, except a reload | `end`, waited for up to 2 s |
+| `session_shutdown`, except a reload | `end`, waited for up to 2 s; an event still being stored is let finish within that |
 
-The session name goes along as `label` and the context use with `prompt` and `done`. No prompt, tool argument, result or dialog title is sent. Events go one at a time; a tool call that starts and ends while an earlier event is still being stored is not sent.
+The session name goes along as `label` and the context use with `prompt` and `done`. No prompt, tool argument, result or dialog title is sent. Events go one at a time; a tool call that starts and ends while an earlier event is still being stored is not sent, unless its end carries new totals.
+
+## Spend
+
+pi sessions count in `swd stats` and in today's spend, and the drill-in shows their model, context and tokens. The extension adds up what pi's footer and `/session` add up (answers, tool results with a usage of their own, `appendUsage` entries, compaction and branch summaries) and sends the running totals with `spawn`, `prompt`, `done`, `error`, `interrupt`, `end`, and with `tool_end` when they changed. The cost is pi's own; a model without a price has tokens and no cost. A side call pi records as a `usage` entry counts under the model of the answers, not its own. A resumed or forked session starts from what it had spent.
+
+A background run of pi-subagents that loads the extension books its own session, and `bg_wait` hands its usage to the parent too. Such a run adds a `swarmdeck` entry to its session file, and the parent leaves out the runs whose file has one, or cannot be read (pi-subagents deletes forked ones after 7 idle days). So the parent can show less on the deck than in its footer, while the total over both is right. A foreground run has no session of its own and counts in its parent.
+
+Limits: a tool call that was not sent is not in the tool count, a run over before its `prompt` was stored is not counted as a turn, and what a resumed session spent while swarmdeck was not loaded counts on the day it is resumed. A background run without the extension whose session file cannot be read is not counted at all. With two pi processes on one session only the larger total counts, and the smaller share is booked at the next resume.
 
 ## Questions and dialogs
 
@@ -42,4 +50,4 @@ A reload of an idle session shows it as new until its next prompt.
 
 ## Not yet
 
-No `progress` tool, estimator, ledger or cost for pi, and no list of past sessions.
+No `progress` tool or estimator for pi, and no list of past sessions.

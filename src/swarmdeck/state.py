@@ -64,7 +64,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
                        "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at",
-                       "heard_at", "start_at", "shown_id"])
+                       "heard_at", "start_at", "shown_id", "again"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
@@ -288,7 +288,8 @@ def apply_event(rec, ev):
     r["tool_since"] = ts
     if tid:
       r["shown_id"] = tid
-    r["ticks"] = r.get("ticks", 0) + 1
+    if not ev.get("again"):  # not the same call, shown again after a dialog
+      r["ticks"] = r.get("ticks", 0) + 1
     _note_repeat(r, ev.get("fp"))
   elif name == "compact":
     r["tool"] = "compacting"

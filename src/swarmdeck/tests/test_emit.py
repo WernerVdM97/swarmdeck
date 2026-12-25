@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -14,7 +15,7 @@ from unittest import mock
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, SRC)
 
-from swarmdeck import emit, store, tmuxio  # noqa: E402
+from swarmdeck import emit, ledger, store, tmuxio  # noqa: E402
 from swarmdeck.tests.tmuxharness import start_server  # noqa: E402
 
 SOCK = "swdtest-p16-emit-%d" % os.getpid()
@@ -566,6 +567,186 @@ class EmitNeverRaisesTest(EmitBase):
       code, err = run(["--id", "a", "--event", "prompt", "--ts", "1"])
     self.assertEqual(code, 1)
     self.assertNotIn("Traceback", err)
+
+
+class LedgerBase(EmitBase):
+  """Totals, runs, tools and active time that come with events."""
+  NOW = 1700000000.0
+
+  def emit(self, event, at=0, i="s1", **fields):
+    ev = dict(fields, id=i, event=event, ts=self.NOW + at, source="x")
+    code, err = run(["-"], stdin=json.dumps(ev))
+    self.assertEqual((code, err), (0, ""))
+
+  def entry(self, i="s1"):
+    return ledger._load_day(ledger.day_of(self.NOW))["sessions"].get(i, {})
+
+  def spent(self, i="s1", keys=ledger.CUMULATIVE):
+    return tuple(self.entry(i).get(k, 0) for k in keys)
+
+  def rec(self, i="s1"):
+    return store.load(i)
+
+
+class TotalsTest(LedgerBase):
+  def test_the_first_sighting_is_a_start_and_growth_is_spend(self):
+    self.emit("spawn", model="M-1", usd=1.5, tokens_in=10, tokens_out=20, cache_read=30, cache_write=40)
+    self.assertEqual(self.spent(), (0, 0, 0, 0, 0))
+    self.emit("done", 1, model="M-1", usd=1.75, tokens_in=11, tokens_out=22, cache_read=33, cache_write=44)
+    self.assertEqual(self.spent(), (1, 2, 3, 4, 0.25))
+    self.assertEqual((self.entry()["model"], self.entry()["source"]), ("m-1", "x"))
+
+  def test_a_new_session_starts_at_zero(self):
+    self.emit("spawn", tokens_in=0, tokens_out=0, cache_read=0, cache_write=0)
+    self.emit("end", 1, usd=0.002, tokens_in=5, tokens_out=6, cache_read=0, cache_write=0)
+    self.assertEqual(self.spent(), (5, 6, 0, 0, 0.002))
+
+  def test_the_record_takes_the_names_the_statusline_feed_uses(self):
+    self.emit("spawn", model="M-1", usd=1.5, tokens_in=10, tokens_out=20, cache_read=30, cache_write=40)
+    r = self.rec()
+    self.assertEqual((r["model"], r["tokens_in"], r["tokens_out"], r["tokens_cr"], r["tokens_cw"]),
+                     ("M-1", 80, 20, 30, 40))
+    for k in ("usd", "cache_read", "cache_write"):
+      self.assertNotIn(k, r)
+
+  def test_a_long_model_name_is_cut(self):
+    self.emit("spawn", model="z" * 5000, tokens_in=0)
+    self.assertEqual(self.rec()["model"], "z" * ledger.MAX_MODEL)
+
+  def test_again_is_a_flag_too(self):
+    self.assertEqual(emit.parse_args(["--again", "--id", "s1"]), {"again": True, "id": "s1"})
+
+  def test_zero_totals_leave_the_record_without_them(self):
+    self.emit("spawn", tokens_in=0, tokens_out=0, cache_read=0, cache_write=0)
+    for k in ("tokens_in", "tokens_out", "tokens_cr", "tokens_cw"):
+      self.assertNotIn(k, self.rec())
+
+  def test_flags(self):
+    for event, n in (("spawn", "1"), ("done", "3")):
+      code, _ = run(["--id", "s1", "--event", event, "--ts", str(self.NOW), "--usd", n,
+                     "--tokens_in", n, "--tokens_out", n, "--cache_read", n, "--cache_write", n,
+                     "--model", "m"])
+      self.assertEqual(code, 0)
+    self.assertEqual(self.spent(), (2, 2, 2, 2, 2))
+
+  def test_bad_values_are_dropped_and_the_event_applies(self):
+    bad = (-1, float("nan"), float("inf"), "7x", True, None, [1], 10 ** 400, 10 ** 13)
+    self.emit("spawn", tokens_in=1)
+    for n, v in enumerate(bad):
+      self.emit("prompt", n + 1, usd=v, tokens_in=v, tokens_out=v, cache_read=v, cache_write=v, model=7)
+    self.assertEqual(self.spent(), (0, 0, 0, 0, 0))
+    r = self.rec()
+    self.assertEqual((r["state"], r["tokens_in"]), ("running", 1))
+    for k in ("usd", "tokens_out", "cache_read", "model"):
+      self.assertNotIn(k, r)
+
+  def test_a_total_that_goes_down_counts_nothing(self):
+    self.emit("spawn", tokens_in=10, usd=1)
+    self.emit("done", 1, tokens_in=4, usd=0.5)
+    self.emit("done", 2, tokens_in=12, usd=1.25)
+    self.assertEqual(self.spent(keys=("tokens_in", "usd")), (2, 0.25))
+
+  def test_a_switch_of_model_counts_under_each(self):
+    self.emit("spawn", model="a", tokens_in=0)
+    self.emit("done", 1, model="a", tokens_in=3)
+    self.emit("done", 2, model="b", tokens_in=10)
+    self.assertEqual({m: b["tokens_in"] for m, b in self.entry()["by_model"].items()}, {"a": 3, "b": 7})
+
+  def test_totals_count_even_when_the_event_is_ignored(self):
+    self.emit("spawn", tokens_in=0)
+    self.emit("tool_end", 1, tool_id="t", tokens_in=9)  # idle: ignored
+    self.assertEqual(self.spent(keys=("tokens_in",)), (9,))
+
+  def test_without_totals_or_model_there_is_no_session_note(self):
+    with mock.patch.object(ledger, "note_session") as note:
+      self.emit("spawn")
+    note.assert_not_called()
+
+  def test_a_broken_ledger_does_not_fail_the_emit(self):
+    with mock.patch.object(ledger, "note_session", side_effect=RuntimeError):
+      self.emit("spawn", tokens_in=1)
+      self.emit("prompt", 1, tokens_in=2)
+    self.assertEqual(self.rec()["state"], "running")
+
+  def test_a_busy_ledger_lock_is_given_up_quickly(self):
+    os.makedirs(ledger.ledger_dir())
+    with open(os.path.join(ledger.ledger_dir(), ".lock"), "w") as f:
+      fcntl.flock(f, fcntl.LOCK_EX)
+      t = time.monotonic()
+      self.emit("spawn", tokens_in=1)
+      self.assertLess(time.monotonic() - t, 5 * ledger.LOCK_WAIT)
+    self.assertEqual(self.rec()["state"], "spawned")
+
+
+class RunBookingTest(LedgerBase):
+  def emit(self, event, at=0, i="s1", **fields):
+    super().emit(event, at, i, **dict({"tokens_in": 0}, **fields))
+
+  def test_events_without_totals_or_model_book_nothing(self):
+    for event, at in (("spawn", 0), ("prompt", 1), ("done", 9)):
+      LedgerBase.emit(self, event, at)
+    self.assertEqual(self.entry(), {})
+
+  def tools(self, at, *ids, **kw):
+    for n, t in enumerate(ids):
+      self.emit("tool_start", at + n, tool="bash", tool_id=t, **kw)
+      self.emit("tool_end", at + n + 0.5, tool="bash", tool_id=t)
+
+  def test_a_run_is_a_turn_with_its_tools_and_active_time(self):
+    self.emit("spawn", 10)
+    self.emit("prompt", 10)
+    self.tools(11, "a", "b")
+    self.emit("done", 40)
+    self.assertEqual(self.spent(keys=("turns", "tools", "active_s")), (1, 2, 30))
+    self.emit("end", 50)
+    self.assertEqual(self.spent(keys=("turns", "tools", "active_s")), (1, 2, 30))
+
+  def test_each_way_a_run_ends_books_it_once(self):
+    for n, how in enumerate(("done", "error", "interrupt", "end")):
+      i = "s%d" % n
+      self.emit("prompt", 0, i=i)
+      self.emit("tool_start", 1, i=i, tool="bash", tool_id="a")
+      self.emit(how, 5, i=i)
+      self.emit("end", 9, i=i)
+      self.assertEqual(self.spent(i, ("turns", "tools", "active_s")), (1, 1, 5), how)
+
+  def test_a_second_run_books_only_its_own(self):
+    self.emit("prompt", 0)
+    self.tools(1, "a")
+    self.emit("done", 10)
+    self.emit("prompt", 100)
+    self.tools(101, "b")
+    self.emit("done", 120)
+    self.assertEqual(self.spent(keys=("turns", "tools", "active_s")), (2, 2, 30))
+
+  def test_an_event_that_is_dropped_books_nothing(self):
+    self.emit("prompt", 10)
+    self.tools(11, "a")
+    self.emit("done", 5)  # stale
+    self.assertEqual(self.spent(keys=("tools", "active_s")), (0, 0))
+
+  def test_a_tool_shown_again_is_one_call(self):
+    self.emit("prompt", 0)
+    self.emit("tool_start", 1, tool="bash", tool_id="a")
+    self.emit("wait", 2, tool_id="ui-1", kind="permission")
+    self.emit("tool_end", 3, tool_id="ui-1")
+    self.emit("tool_start", 4, tool="bash", tool_id="a", again=True)
+    self.emit("done", 5)
+    self.assertEqual(self.spent(keys=("tools",)), (1,))
+    self.assertNotIn("again", self.rec())
+
+  def test_the_totals_of_a_run_end_give_the_entry_its_model(self):
+    self.emit("prompt", 0)
+    self.tools(1, "a")
+    self.emit("done", 5, model="m", tokens_in=1)
+    self.assertEqual(self.entry()["by_model"]["m"]["tools"], 1)
+
+  def test_the_library_call_books_nothing(self):
+    # swd's own ends (a stopped session) are not the adapter's
+    self.emit("prompt", 0)
+    self.emit("tool_start", 1, tool="bash", tool_id="a")
+    emit.apply({"id": "s1", "event": "end", "ts": self.NOW + 5})
+    self.assertEqual(self.spent(keys=("tools", "active_s")), (0, 0))
 
 
 if __name__ == "__main__":

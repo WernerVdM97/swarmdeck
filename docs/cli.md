@@ -9,7 +9,7 @@
 | `swd faces [--tier nerd\|plain]` | the face picker: which glyph each repo shows, see [Faces](#faces) |
 | `swd ls [--json]` | agents and their states, as the tabs show them; in `--json` each record has its own stored state and `rollup` counts what the tabs show |
 | `swd clear ID\|--all` | drop an agent record |
-| `swd emit [-] [--id ID --event EV …]` | one event in, by flags or JSON on stdin (what adapters call, see [../CONVENTIONS.md](../CONVENTIONS.md)) |
+| `swd emit [-] [--id ID --event EV …]` | one event in, by flags or JSON on stdin, with the session's totals for the ledger if it has them (what adapters call, see [../CONVENTIONS.md](../CONVENTIONS.md)) |
 | `swd hook claude EVENT` | Claude hook payload on stdin, mapped to an emit; never fails or prints |
 | `swd statusline [--mcp N]` | Claude statusline JSON on stdin to the facts file and ledger, plus the bar's MCP count; silent, exit 0 |
 | `swd tick`, `swd seen --pane PANE` | time-based upkeep; mark a pane's done as seen (tmux calls both) |

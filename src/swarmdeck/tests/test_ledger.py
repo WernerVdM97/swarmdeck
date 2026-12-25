@@ -166,6 +166,14 @@ class SessionCounterTest(Case):
       ledger.note_active(SID, v, now=T0)
     self.assertFalse(os.path.exists(self.dir))
 
+  def test_a_session_outlives_many_short_ones_in_the_index(self):
+    with mock.patch.object(os, "fsync"):
+      ledger.note_session(SID, now=T0, usd=5.0, baseline=True)
+      for n in range(800):
+        ledger.note_session("short%d" % n, now=T0, usd=0.0, baseline=True)
+      ledger.note_session(SID, now=T0 + DAY, usd=6.0, baseline=True)
+    self.assertEqual(ledger.spent_today("agent", now=T0 + DAY), 1.0)
+
   def test_session_fields_that_are_not_counters_are_ignored(self):
     ledger.note_session(SID, now=T0, turns=99, tools=99, active_s=99, usd=1.0)
     s = self.session()

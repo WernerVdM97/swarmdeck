@@ -1,0 +1,9 @@
+[
+  {"type": "model_change", "id": "bfe1af92", "parentId": null, "provider": "mock"},
+  {"type": "thinking_level_change", "id": "58976282", "parentId": "bfe1af92"},
+  {"type": "message", "id": "62997669", "parentId": "58976282", "message": {"role": "system"}},
+  {"type": "message", "id": "d7ae47d0", "parentId": "62997669", "message": {"role": "user"}},
+  {"type": "message", "id": "d78a28f5", "parentId": "d7ae47d0", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}},
+  {"type": "message", "id": "69a88a77", "parentId": "d78a28f5", "message": {"role": "user"}},
+  {"type": "message", "id": "62dabc2f", "parentId": "69a88a77", "message": {"role": "assistant", "model": "mock", "usage": {"input": 800, "output": 10, "cacheRead": 200, "cacheWrite": 0, "reasoning": 0, "totalTokens": 1010, "cost": {"input": 0.0007999999999999999, "output": 0.0001, "cacheRead": 2e-05, "cacheWrite": 0, "total": 0.00092, "totalFromProvider": false}}}}
+]
