@@ -123,6 +123,16 @@ class HookTest(ServerBase):
     want = "seen --pane %s" % pane
     self.assertTrue(wait_for(lambda: want in self.logged()), self.logged())
 
+  def test_focus_in_works_for_an_id_that_starts_with_a_zero(self):
+    # if-shell -F takes any such value for false; every pi id is one
+    self.attach()
+    pane = tmux("display", "-p", "-c", self.cname, "#{pane_id}")[1].strip()
+    tmux("set", "-p", "-t", pane, "@swd_id", "01a2")
+    self.client.send(b"\x1b[O")
+    self.client.send(b"\x1b[I")
+    want = "seen --pane %s" % pane
+    self.assertTrue(wait_for(lambda: want in self.logged()), self.logged())
+
   def test_pane_exit_runs_tick(self):
     tmux("new-window", "-d", "-n", "gone", "-t", "t:", "sleep 0.3")
     self.assertTrue(wait_for(lambda: "tick" in self.logged()), self.logged())

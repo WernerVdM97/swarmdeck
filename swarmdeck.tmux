@@ -29,8 +29,9 @@ opt() {
 
 hooks() {
   local quiet="run-shell -b '$SWD && swd tick >/dev/null 2>&1; true'"
+  # compared with nothing: a bare if -F takes an id that starts with 0 for false
   tmux set-hook -g "pane-focus-in[$SLOT]" \
-    "if -F '#{@swd_id}' \"run-shell -b '$SWD && swd seen --pane #{pane_id} >/dev/null 2>&1; true'\""
+    "if -F '#{!=:#{@swd_id},}' \"run-shell -b '$SWD && swd seen --pane #{pane_id} >/dev/null 2>&1; true'\""
   local h
   for h in pane-exited after-kill-pane window-unlinked session-closed; do
     tmux set-hook -g "${h}[$SLOT]" "$quiet"
