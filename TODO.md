@@ -41,8 +41,8 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 - [ ] O5, popup fit-to-content (on hold): tmux cannot resize an open popup, so a `swd popup-size` subcommand would size it before `display-popup`
 - [x] O6a, pi adapter, events: the extension in `integrations/pi/` ([docs/pi.md](docs/pi.md)) and the `pi` row of `swd doctor`
 - [x] O6b, ledger and cost for pi: running totals on `swd emit`, counted as pi's footer counts them
-- [ ] O6b, the rest of the pi adapter: a `progress` tool, the pi estimator (DeepSeek Flash), `harness_pi.py`, an installer flag, registering the extension with the pi presets; the `python3 -I` glyph-width probe p7b on Linux
-- [ ] When the tool that started last ends first, the row shows no tool name while an earlier one still runs. `tool_fps` holds the names of those
+- [x] O6b, the rest of the pi adapter: the estimator for pi (DeepSeek Flash through `pi -p`), `harness_pi.py` (the folders pi ran in, for the face picker), `install.sh --pi`, the extension in the pi presets, and the glyph widths on Linux (every glyph as wide as tmux makes it, tmux 3.5a and 3.7b)
+- [x] When the tool that started last ends first, the row shows the earlier one that still runs
 - [ ] O7, pulse reports to swd: `swd emit` from the pulse task runner, guarded by `command -v swd`, shows as headless
 - [ ] Compaction details
 
@@ -51,10 +51,11 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 - [ ] O8, popup border title `swd` sometimes missing (paused). tmux draws the border; your guess is the Claude pane behind repainting. Test over a pane that repaints constantly
 - [ ] O9, phone probes from a phone SSH client: bell, OSC 9 banner and focus over ssh (`swd alert --test`), and the `prefix a` popup at 62 columns with taps
 - [ ] O10, watch the 15 Dec estimator and layout changes in real use: drift only after 2 grades, goal context for short prompts, sticky done steps, the denser drill-in
-- [ ] O11, the task-list roadmap is unverified live: Claude 2.1.347 offers no TodoWrite or Task tools, so only unit tests cover it. Re-check when a Claude version brings them back
+- [x] O11, the task-list roadmap: dropped, the estimator is the only source of steps
 
 ## Release
 
+- [ ] For the notes of the next release: `install.sh --pi` needs that release (v0.2.0 has no pi extension), the todo list is gone, and with `estimator 1` the text of pi sessions now goes to the model in `estimator_model_pi` too
 - [x] Fast-forward `main` from `dev` and release `v0.1.1` with a GitHub release (the installers use `releases/latest`). Your push and your call
 
 ## Closed, do not reopen
