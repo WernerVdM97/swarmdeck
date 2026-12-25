@@ -524,6 +524,19 @@ class DoctorTest(DoctorBase):
       self.fake_pi(settings)
       self.assertRegex(self.line(self.doctor()[1], "pi"), r"^pi +ok ", settings)
 
+  def test_the_pi_row_with_a_linked_pi_folder(self):
+    # pi writes and reads relative paths without following the link
+    self.make_all_ok()
+    adapter = os.path.join(self.home, "share", "swarmdeck", "integrations", "pi")
+    os.makedirs(adapter)
+    self.write(os.path.join(adapter, "package.json"), json.dumps({"name": "swarmdeck-pi"}))
+    real = os.path.join(self.home, "vault", ".pi")
+    os.makedirs(real)
+    os.symlink(real, os.path.join(self.home, ".pi"))
+    folder = os.path.join(self.home, ".pi", "agent")
+    self.fake_pi({"packages": [os.path.relpath(adapter, folder)]})
+    self.assertRegex(self.line(self.doctor()[1], "pi"), r"^pi +ok ")
+
   def test_the_pi_row_follows_pis_own_folder_override(self):
     self.make_all_ok()
     folder = self.fake_pi({"packages": [os.path.join(VAULT, "integrations", "pi")]}, agent=("elsewhere",))

@@ -10,10 +10,7 @@ const ENV = "SWD_PI_SESSION";
 const SHARED = Symbol.for("swarmdeck.pi");
 const LIMIT_MS = 5000;
 const END_MS = 2000;
-// A `custom` prompt is left out on purpose: a side panel holds one open for the whole session
-const KINDS = { confirm: "permission", select: "question", input: "input", editor: "input" };
-// rpiv-ask-user-question. Read from its tool call: with such a panel open pi reports no prompt
-const ASK_TOOL = "ask_user_question";
+const KINDS = { confirm: "permission", select: "question", input: "input", editor: "input", custom: "question" };
 
 function alive(pid) {
   try {
@@ -100,7 +97,6 @@ function emitter(swd) {
   return {
     push(event) {
       if (closed) return;
-      if (event.event === "wait") kept.add(event.tool_id);
       if (event.event === "tool_end" && !kept.has(event.tool_id)) {
         const i = queue.findIndex((e) => e.event === "tool_start" && e.tool_id === event.tool_id);
         if (i >= 0) {
@@ -127,12 +123,13 @@ function emitter(swd) {
 
 export default function swarmdeck(pi) {
   const state = shared();
-  const tools = new Map(); // id -> name, of the calls in flight
+  const tools = new Map(); // pi's call id -> {tool, tool_id}, of the calls in flight
+  let calls = 0;
   let out; // unset without swd: then nothing happens
   let base;
   let running = false;
   let stopReason;
-  let prompt; // the made-up id of the dialog we sent a `wait` for
+  let prompt; // {id, custom} of the dialog we sent a `wait` for, the id made up
   let prompts = 0;
 
   const on = (name, fn) => pi.on(name, (event, ctx) => {
@@ -149,11 +146,10 @@ export default function swarmdeck(pi) {
     out.push({ ...base, event, ts: Date.now() / 1000, ...(label ? { label } : {}), ...extra });
   }
 
-  /** Waits on the newest questionnaire still open; false when there is none. */
-  function ask(ctx) {
-    const open = ctx.hasUI && [...tools].reverse().find(([, name]) => name === ASK_TOOL);
-    if (open) emit(ctx, "wait", { tool: ASK_TOOL, tool_id: open[0], kind: "question" });
-    return Boolean(open);
+  function endWait(ctx) {
+    const { id } = prompt;
+    prompt = undefined;
+    emit(ctx, "tool_end", { tool_id: id });
   }
 
   function usage(ctx) {
@@ -218,18 +214,19 @@ export default function swarmdeck(pi) {
 
   on("tool_execution_start", (event, ctx) => {
     if (event.parentToolCallId) return;
-    const call = { tool: event.toolName, tool_id: event.toolCallId };
-    tools.set(call.tool_id, call.tool);
+    // A provider may use an id again, and swarmdeck remembers ended ones, also over a reload
+    const call = { tool: event.toolName, tool_id: `call-${Date.now()}-${++calls}` };
+    tools.set(event.toolCallId, call);
     emit(ctx, "tool_start", call);
-    if (call.tool === ASK_TOOL) ask(ctx);
   });
 
   on("tool_execution_end", (event, ctx) => {
     if (event.parentToolCallId) return;
+    const tool_id = tools.get(event.toolCallId)?.tool_id ?? event.toolCallId;
     tools.delete(event.toolCallId);
-    emit(ctx, "tool_end", { tool: event.toolName, tool_id: event.toolCallId });
-    // another one may be open still; under a dialog this waits for its end
-    if (event.toolName === ASK_TOOL && !prompt) ask(ctx);
+    // a panel opened while the tool ran, and left open
+    if (prompt?.custom && !tools.size) endWait(ctx);
+    emit(ctx, "tool_end", { tool: event.toolName, tool_id });
   });
 
   on("session_before_compact", (_event, ctx) => emit(ctx, "compact"));
@@ -238,24 +235,21 @@ export default function swarmdeck(pi) {
 
   on("ui_prompt_start", (event, ctx) => {
     const kind = KINDS[event.kind];
-    // Outside a run it is a dialog the user opened
-    if (!running || !kind) return;
+    // Outside a run it is a dialog the user opened. A custom one with no tool in flight is a panel,
+    // which may stay open all session
+    if (!running || !kind || (event.kind === "custom" && !tools.size)) return;
     // An id of its own: a parallel tool ending must not resume the agent
-    prompt = `ui-${Date.now()}-${++prompts}`;
-    emit(ctx, "wait", { tool_id: prompt, kind });
+    prompt = { id: `ui-${Date.now()}-${++prompts}`, custom: event.kind === "custom" };
+    emit(ctx, "wait", { tool_id: prompt.id, kind });
   });
 
   on("ui_prompt_end", (_event, ctx) => {
     if (!prompt) return;
-    const id = prompt;
-    prompt = undefined;
-    // e.g. a permission gate in front of the questionnaire
-    if (ask(ctx)) return;
-    emit(ctx, "tool_end", { tool_id: id });
-    const last = [...tools].pop();
+    endWait(ctx);
+    const last = [...tools.values()].pop();
     if (!last) return;
     // shows the tool again; its end must not cancel against this start
-    out?.keep(last[0]);
-    emit(ctx, "tool_start", { tool: last[1], tool_id: last[0] });
+    out?.keep(last.tool_id);
+    emit(ctx, "tool_start", last);
   });
 }

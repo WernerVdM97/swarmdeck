@@ -17,8 +17,7 @@ pi install ~/.local/share/swarmdeck/current/integrations/pi
 | `session_start`, any reason | `spawn` |
 | the first `agent_start` of a run | `prompt` |
 | `tool_execution_start`, `tool_execution_end` | `tool_start`, `tool_end`; calls made by another tool are left out |
-| a call of `ask_user_question` | `wait` (`question`) until the call ends, and until the last one ends when several are open |
-| `ui_prompt_start` during a run: `confirm`, `input`, `editor`, `select` | `wait` (`permission`, `input`, `input`, `question`) until `ui_prompt_end`; then back to the question of an open `ask_user_question`, else the tool in flight shows again |
+| `ui_prompt_start` during a run: `confirm`, `input`, `editor`, `select`, `custom` | `wait` (`permission`, `input`, `input`, `question`, `question`) until `ui_prompt_end`; then the tool in flight shows again. A `custom` one counts only when a tool is in flight as it opens, and its wait ends with the last tool in flight |
 | `session_before_compact`; `session_compact`, `session_compact_failed` | `compact`; `compact_end` |
 | `agent_settled` | `done`, `interrupt` after Escape, `error` when the last answer failed |
 | `session_shutdown`, except a reload | `end`, waited for up to 2 s |
@@ -27,10 +26,9 @@ The session name goes along as `label` and the context use with `prompt` and `do
 
 ## Questions and dialogs
 
-pi reports one prompt span for all the dialogs that are open at once. A side panel such as pi-sidepanel is a `custom` dialog that stays open for as long as it shows, so:
+pi reports one prompt span for all the dialogs that are open at once. A questionnaire such as [rpiv-ask-user-question](https://www.npmjs.com/package/@juicesharp/rpiv-ask-user-question) is a `custom` dialog opened by its tool, so it shows as `waiting`. A panel that the user opens while a tool runs shows as `waiting` too, until that tool ends.
 
-- `custom` dialogs are not taken as waits. The questionnaire of [rpiv-ask-user-question](https://www.npmjs.com/package/@juicesharp/rpiv-ask-user-question) is found by its tool call instead. Another extension's `custom` dialog does not show as `waiting`.
-- While such a panel is open, pi reports no `confirm`, `input`, `editor` or `select` dialog either, and the agent stays `running`.
+A panel that opens a `custom` dialog and keeps it open, such as a side panel, is not taken as a wait when it opens with no tool in flight. While it is open pi reports no other dialog, the questionnaire included, and the agent stays `running`.
 
 ## Subagents and headless runs
 

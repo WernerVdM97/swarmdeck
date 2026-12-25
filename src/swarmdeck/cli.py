@@ -876,7 +876,8 @@ def _is_pi_adapter(entry, agent_dir):
     entry = entry.get("source")
   if not isinstance(entry, str) or entry.startswith(("npm:", "git:", "-", "!")) or "://" in entry:
     return False
-  path = os.path.join(agent_dir, os.path.expanduser(entry.lstrip("+")))
+  # normpath: pi resolves ".." lexically, not through a symlinked ~/.pi
+  path = os.path.normpath(os.path.join(agent_dir, os.path.expanduser(entry.lstrip("+"))))
   if os.path.isfile(path):
     path = os.path.dirname(path)
   try:

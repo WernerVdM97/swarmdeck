@@ -11,7 +11,7 @@ One event per call. State follows from the event; the adapter never sets state d
 | `spawn` | the session exists, nobody has prompted it | `spawned` (only from `idle`) |
 | `prompt` | the user sent a prompt, a run starts | `running` |
 | `tool_start` | a tool call began | `running` |
-| `tool_end` | a tool call finished | `running` (only from an active state) |
+| `tool_end` | a tool call finished | `running` (only from an active state); the tool shown stays when it was another call that ended |
 | `compact` | context compaction began | `running`, with the tool shown as `compacting` |
 | `compact_end` | compaction finished | `running`, or `idle` after a manual compaction (only after `compact`) |
 | `wait` | the agent needs the user: permission, a question, input | `waiting` |
@@ -60,7 +60,7 @@ Exit codes: `0` done, including events that were stale or ignored; `1` an intern
 
 1. Never fail the agent. An adapter swallows every error, exits 0 to the harness and prints nothing into the agent's context. Some harnesses feed a hook's stdout back to the model.
 2. Never block the agent. Run asynchronously, except for the end event: `end` is the one call that should finish before the harness exits, so the record is reaped (Claude's `SessionEnd` is synchronous with a 2 second timeout).
-3. Be safe when late or out of order. Send the time the event happened as `ts`: swd drops an event older than the stored one as stale, so an async call that lands after its successor cannot undo it. After `end` only a newer `spawn` revives an agent.
+3. Be safe when late or out of order. Send the time the event happened as `ts`: swd drops an event older than the stored one as stale, so an async call that lands after its successor cannot undo it. A stale `tool_end`, or one for a call other than the one waited on, still takes its own call (`tool_id`) off the record, and moves neither state nor time. After `end` only a newer `spawn` revives an agent.
 4. Guard for a missing swd. `command -v swd >/dev/null 2>&1 && swd emit ...; true`. A machine without swarmdeck must behave as before.
 5. Pick one stable `id` per agent and use it for every event. Use the harness's session id. A subagent gets its own `id` and `parent` set to the parent's; when the harness gives it none, derive one from the parent id and the subagent's own. Never use the working directory or the process id as the `id`: both repeat.
 6. Find the pane from `$TMUX_PANE`. A run with no pane, or one that inherits the pane of the process that started it without being interactive (Claude's `claude -p` does), should send `--headless` and no pane.

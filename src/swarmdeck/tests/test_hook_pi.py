@@ -35,8 +35,6 @@ def fx(name):
 
 SID = fx("session_start")["ctx"]["sessionId"]
 SUB = fx("session_start.print")["ctx"]["sessionId"]
-BASH = fx("tool_execution_start")["event"]["toolCallId"]
-ASK = fx("tool_execution_start.ask_user_question")["event"]["toolCallId"]
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -132,6 +130,9 @@ class PiBase(unittest.TestCase):
   def names(self):
     return [e["event"] for e in self.sent()]
 
+  def ids(self, event):
+    return [e["tool_id"] for e in self.sent() if e["event"] == event]
+
   def start(self, i="a"):
     self.load(i)
     self.fire("session_start", i)
@@ -208,7 +209,8 @@ class MappingTest(PiBase):
     self.assertEqual((r["state"], r["tool"]), ("running", "bash"))
     self.fire("tool_execution_end")
     self.assertNotIn("tool", self.rec())
-    self.assertEqual([(e["tool"], e["tool_id"]) for e in self.sent()[2:]], [("bash", BASH)] * 2)
+    self.assertEqual([e["tool"] for e in self.sent()[2:]], ["bash"] * 2)
+    self.assertEqual(self.ids("tool_start"), self.ids("tool_end"))
 
   def test_calls_made_by_another_tool_are_skipped(self):
     self.start()
@@ -249,42 +251,34 @@ class MappingTest(PiBase):
     self.fire("session_compact_failed")
     self.assertEqual(self.state(), "idle")
 
-  def test_ask_user_question_waits_without_any_prompt_event(self):
-    # a side panel holds pi's prompt span open, so the tool call is all there is
+  def test_the_questionnaire_waits_by_its_custom_dialog(self):
+    # the order pi recorded: tool start, prompt start, prompt end, tool end
     self.start()
     self.fire("tool_execution_start.ask_user_question")
+    self.assertEqual(self.state(), "running")
+    self.fire("ui_prompt_start.custom")
     r = self.rec()
     self.assertEqual((r["state"], r["kind"]), ("waiting", "question"))
-    self.fire("tool_execution_end.ask_user_question")
-    self.assertEqual(self.state(), "running")
-
-  def test_ask_user_question_with_its_own_prompt_events(self):
-    self.start()
-    self.fire("tool_execution_start.ask_user_question")
-    self.fire("ui_prompt_start.custom")
     self.fire("ui_prompt_end.custom")
-    self.assertEqual(self.state(), "waiting")
+    r = self.rec()
+    self.assertEqual((r["state"], r["tool"]), ("running", "ask_user_question"))
     self.fire("tool_execution_end.ask_user_question")
-    self.assertEqual(self.state(), "running")
-    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "wait", "tool_end"])
+    self.assertNotIn("tool", self.rec())
 
-  def test_ask_user_question_without_a_ui_does_not_wait(self):
-    self.start()
-    self.fire("tool_execution_start.ask_user_question", hasUI=False)
-    self.assertEqual(self.state(), "running")
-
-  def test_a_side_panel_is_not_a_wait(self):
+  def test_a_custom_dialog_that_opens_with_no_tool_in_flight_is_not_a_wait(self):
+    # a panel that opens at agent_start and stays open
     self.start()
     self.fire("ui_prompt_start.custom")
     self.assertEqual(self.state(), "running")
-    self.fire("tool_execution_start")  # nor with a tool in flight
-    self.fire("ui_prompt_start.custom")
-    self.assertEqual(self.state(), "running")
+    self.fire("tool_execution_start")
+    self.fire("tool_execution_end")
+    self.fire("ui_prompt_end.custom")
+    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "tool_end"])
 
   def test_dialog_kinds_and_resume_with_a_tool_in_flight(self):
     self.start()
     for kind, want in (("confirm", "permission"), ("input", "input"), ("editor", "input"),
-                       ("select", "question")):
+                       ("select", "question"), ("custom", "question")):
       self.fire("tool_execution_start.open_dialog", event={"toolCallId": "call_" + kind})
       self.fire("ui_prompt_start.confirm", event={"kind": kind})
       r = self.rec()
@@ -306,7 +300,7 @@ class MappingTest(PiBase):
     self.fire("ui_prompt_end.confirm")
     r = self.rec()
     self.assertEqual((r["state"], r["tool"]), ("running", "open_dialog"))
-    self.assertEqual(self.sent()[-1]["tool_id"], "A")
+    self.assertEqual(self.sent()[-1]["tool_id"], self.ids("tool_start")[0])
 
   def test_a_tool_shown_again_after_a_dialog_still_ends(self):
     self.start()
@@ -316,30 +310,100 @@ class MappingTest(PiBase):
     self.fire("ui_prompt_end.confirm", drain=False)
     self.fire("tool_execution_end", drain=False)
     self.drain()
-    self.assertEqual((self.sent()[-1]["event"], self.sent()[-1]["tool_id"]), ("tool_end", BASH))
+    self.assertEqual((self.sent()[-1]["event"], self.sent()[-1]["tool_id"]), ("tool_end", self.ids("tool_start")[0]))
     self.assertNotIn("tool", self.rec())
 
-  def test_a_dialog_in_front_of_the_questionnaire_goes_back_to_the_question(self):
+  def test_a_permission_gate_and_then_the_questionnaire(self):
     self.start()
     self.fire("tool_execution_start.ask_user_question")
+    seen = []
+    for name in ("ui_prompt_start.confirm", "ui_prompt_end.confirm",
+                 "ui_prompt_start.custom", "ui_prompt_end.custom"):
+      self.fire(name)
+      seen.append((self.state(), self.rec().get("kind")))
+    self.assertEqual(seen, [("waiting", "permission"), ("running", None),
+                            ("waiting", "question"), ("running", None)])
+
+  def test_the_tool_shown_again_stays_when_the_other_one_ends(self):
+    self.start()
+    self.fire("tool_execution_start.open_dialog", event={"toolCallId": "A"})
+    self.fire("tool_execution_start", event={"toolCallId": "B"})
     self.fire("ui_prompt_start.confirm")
-    self.assertEqual(self.rec()["kind"], "permission")
     self.fire("ui_prompt_end.confirm")
+    self.fire("tool_execution_end.open_dialog", event={"toolCallId": "A"})
+    self.assertEqual(self.rec()["tool"], "bash")
+
+  def test_a_panel_opened_beside_a_tool_waits_only_until_the_tool_ends(self):
+    self.start()
+    self.fire("tool_execution_start")
+    self.fire("ui_prompt_start.custom")
+    self.fire("tool_execution_end")
     r = self.rec()
-    self.assertEqual((r["state"], r["kind"], r["wait_tool"]), ("waiting", "question", ASK))
-    self.fire("tool_execution_end.ask_user_question")
+    self.assertEqual(r["state"], "running")
+    self.assertNotIn("tool", r)
+    self.assertNotIn("tool_fps", r)
+    self.fire("ui_prompt_end.custom")
+    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "wait", "tool_end", "tool_end"])
+
+  def test_a_dialog_still_waits_when_the_last_tool_ends(self):
+    self.start()
+    for kind in ("confirm", "select", "input", "editor"):
+      self.fire("tool_execution_start")
+      self.fire("ui_prompt_start.confirm", event={"kind": kind})
+      self.fire("tool_execution_end")
+      r = self.rec()
+      self.assertEqual(r["state"], "waiting", kind)
+      self.assertNotIn("tool_fps", r, kind)
+      self.fire("ui_prompt_end.confirm", event={"kind": kind})
+      self.assertEqual(self.state(), "running", kind)
+
+  def test_a_repeated_call_id_is_a_new_call(self):
+    self.start()
+    for turn in (1, 2):
+      self.fire("tool_execution_start")
+      self.assertEqual(self.rec().get("tool"), "bash", turn)
+      self.fire("tool_execution_end")
+    self.assertEqual(len(set(self.ids("tool_start"))), 2)
+
+  def test_a_call_id_is_new_after_a_reload_too(self):
+    self.start()
+    self.fire("tool_execution_start")
+    self.fire("tool_execution_end")
+    self.fire("session_shutdown.reload")
+    self.load("b")
+    self.fire("session_start.reload", "b")
+    self.fire("agent_start", "b")
+    self.fire("tool_execution_start", "b")
+    self.assertEqual(self.rec().get("tool"), "bash")
+
+  def test_settling_forgets_the_tools_in_flight(self):
+    self.start()
+    self.fire("tool_execution_start")  # its end never comes
+    self.fire("agent_settled")
+    self.fire("agent_start")
+    self.fire("ui_prompt_start.custom")
     self.assertEqual(self.state(), "running")
 
-  def test_two_questionnaires_wait_until_both_are_answered(self):
+  def test_settling_forgets_the_open_dialog(self):
     self.start()
-    for first, second in (("B", "A"), ("C", "D")):  # answered in this order; B and D started last
-      for i in sorted((first, second)):
-        self.fire("tool_execution_start.ask_user_question", event={"toolCallId": i})
-      self.fire("tool_execution_end.ask_user_question", event={"toolCallId": first})
-      r = self.rec()
-      self.assertEqual((r["state"], r.get("kind")), ("waiting", "question"), first)
-      self.fire("tool_execution_end.ask_user_question", event={"toolCallId": second})
-      self.assertEqual(self.state(), "running", second)
+    self.fire("ui_prompt_start.confirm")
+    self.fire("agent_settled")
+    self.fire("ui_prompt_end.confirm")
+    self.assertEqual(self.names(), ["spawn", "prompt", "wait", "done"])
+
+  def test_a_failure_does_not_count_for_the_next_run(self):
+    self.start()
+    self.fire("message_end.stop", event={"message": {"role": "assistant", "stopReason": "error"}})
+    self.fire("agent_settled")
+    self.fire("agent_start")
+    self.fire("agent_settled")
+    self.assertEqual(self.state(), "done")
+
+  def test_escape_wins_over_a_failed_answer(self):
+    self.start()
+    self.fire("message_end.stop", event={"message": {"role": "assistant", "stopReason": "error"}})
+    self.fire("agent_settled.aborted")
+    self.assertEqual(self.state(), "idle")
 
   def test_dialog_without_a_tool_in_flight_resumes_each_time(self):
     self.start()
@@ -348,8 +412,7 @@ class MappingTest(PiBase):
       self.assertEqual(self.state(), "waiting")
       self.fire("ui_prompt_end.confirm")
       self.assertEqual(self.state(), "running")
-    ids = {e["tool_id"] for e in self.sent() if e["event"] == "wait"}
-    self.assertEqual(len(ids), 2)
+    self.assertEqual(len(set(self.ids("wait"))), 2)
 
   def test_dialog_outside_a_run_is_ignored(self):
     self.load()
@@ -458,16 +521,18 @@ class ProcessTest(PiBase):
     self.assertLess(len(starts), len(ids))
     self.assertEqual(self.state(), "done")
 
-  def test_a_queued_pair_with_a_wait_is_kept(self):
+  def test_a_queued_pair_with_a_dialog_is_kept(self):
     self.load()
     self.fire("session_start", drain=False)
     self.fire("agent_start", drain=False)
-    self.fire("tool_execution_start.ask_user_question", drain=False)
-    self.fire("tool_execution_end.ask_user_question", drain=False)
+    for name in ("tool_execution_start.ask_user_question", "ui_prompt_start.custom",
+                 "ui_prompt_end.custom", "tool_execution_end.ask_user_question"):
+      self.fire(name, drain=False)
     self.drain()
-    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "wait", "tool_end"])
-    self.assertEqual(self.sent()[-1]["tool_id"], ASK)
+    self.assertEqual(self.names(), ["spawn", "prompt", "tool_start", "wait", "tool_end", "tool_start", "tool_end"])
+    self.assertEqual(self.sent()[-1]["tool_id"], self.ids("tool_start")[0])
     self.assertEqual(self.state(), "running")
+    self.assertNotIn("tool", self.rec())
 
   def test_end_drops_the_queue(self):
     self.load()
