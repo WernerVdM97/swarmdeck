@@ -64,7 +64,7 @@ _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
                        "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at",
-                       "heard_at", "start_at"])
+                       "heard_at", "start_at", "shown_id"])
 # `estimate` stays open to `swd emit --estimate` (spec R12). The estimator's own bookkeeping
 # is reserved above. All of these are for one run; a new run starts without them
 _RUN_KEYS = ("estimate", "milestones", "next", "est_at", "est_conf", "fp_last", "fp_rep", "loop",
@@ -129,6 +129,31 @@ def _headless(rec):
   return bool(rec.get("headless")) or not (rec.get("pane") or rec.get("bg"))
 
 
+def _another_call(rec, ev):
+  """Whether a tool_end is about another call than the one rec shows."""
+  tid, shown = ev.get("tool_id"), rec.get("shown_id")
+  if tid and shown:
+    return tid != shown
+  return bool(ev.get("tool")) and ev["tool"] != rec["tool"]
+
+
+def _clear_call(rec, ev):
+  """rec less what it holds of its own call, for a tool_end that does not drive the state."""
+  tid = ev.get("tool_id")
+  if ev["event"] != "tool_end" or not tid or rec is None:
+    return rec
+  fps = rec.get("tool_fps") or {}
+  shown = rec.get("shown_id") == tid
+  if tid not in fps and not shown:
+    return rec
+  gone = ("tool_fps", "tool", "tool_since", "shown_id") if shown else ("tool_fps",)
+  r = {k: v for k, v in rec.items() if k not in gone}
+  left = {i: v for i, v in fps.items() if i != tid}
+  if left:
+    r["tool_fps"] = left
+  return r
+
+
 def apply_event(rec, ev):
   """Apply one event to rec (or None). Returns (status, rec).
 
@@ -136,7 +161,8 @@ def apply_event(rec, ev):
   An end event leaves a tombstone {id, state: "gone", ts} so late events are
   dropped as stale; only a newer spawn revives it.
   Input records are never mutated; a dropped or ignored event returns rec as is, except that an
-  ignored spawn notes when it came.
+  ignored spawn notes when it came, and a tool_end that is stale or not the one waited on still
+  takes its call off the record.
   Raises ValueError on a missing id or event, or a non-finite ts.
   """
   agent_id = ev.get("id")
@@ -149,7 +175,7 @@ def apply_event(rec, ev):
   if not finite_number(ts):
     raise ValueError("event needs a finite numeric ts")
   if rec is not None and ts < rec.get("ts", 0):
-    return "stale", rec
+    return "stale", _clear_call(rec, ev)
   cur = rec["state"] if rec is not None else None
   if name == "end":
     if cur == GONE:
@@ -186,7 +212,7 @@ def apply_event(rec, ev):
       moved_on = (name == "tool_start" and bool(tid) and ev.get("tool") != wt
                   and ts - rec.get("wait_since", rec.get("state_since", ts)) > MOVED_ON_AFTER)
       if not moved_on:
-        return "ignored", rec
+        return "ignored", _clear_call(rec, ev)
 
   r = dict(rec) if rec is not None else {"id": agent_id}
   for k, v in ev.items():
@@ -228,7 +254,7 @@ def apply_event(rec, ev):
   elif not (cur in _ACTIVE and (to in _ACTIVE or to == "done")):
     r.pop("run_since", None)
   held = rec.get("held_tool") if rec is not None else None
-  for k in ("kind", "tool", "tool_since", "wait_tool", "resume", "wait_since", "held_tool"):
+  for k in ("kind", "tool", "tool_since", "shown_id", "wait_tool", "resume", "wait_since", "held_tool"):
     r.pop(k, None)
   fps = dict(rec.get("tool_fps") or {}) if rec is not None else {}
   if name not in ("tool_start", "tool_end", "wait"):
@@ -251,9 +277,17 @@ def apply_event(rec, ev):
   if name == "tool_end" and wait_on and held:
     # a subagent's wait is over: the parent's own call (the Agent tool) is still in flight
     r["tool"], r["tool_since"] = held
+  # tools run in parallel: the end of one leaves the one shown
+  if (name == "tool_end" and rec is not None and rec.get("tool") not in (None, "compacting")
+      and _another_call(rec, ev)):
+    for k in ("tool", "tool_since", "shown_id"):
+      if k in rec:
+        r[k] = rec[k]
   if name == "tool_start":
     r["tool"] = ev.get("tool") or "tool"
     r["tool_since"] = ts
+    if tid:
+      r["shown_id"] = tid
     r["ticks"] = r.get("ticks", 0) + 1
     _note_repeat(r, ev.get("fp"))
   elif name == "compact":

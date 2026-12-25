@@ -172,6 +172,76 @@ class DetailTest(unittest.TestCase):
     self.assertIsNone(r.get("tool"))
     self.assertIsNone(r.get("tool_since"))
 
+  def test_the_end_of_another_tool_keeps_the_one_shown(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="a"))
+    _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="bash", tool_id="b"))
+    _, r = state.apply_event(r, ev("tool_end", ts=220.0, tool="bash", tool_id="a"))
+    self.assertEqual((r.get("tool"), r.get("tool_since")), ("bash", 210.0))
+    _, r = state.apply_event(r, ev("tool_end", ts=230.0, tool="bash", tool_id="b"))
+    self.assertNotIn("tool", r)
+    self.assertNotIn("tool_since", r)
+
+  def test_without_an_id_the_name_says_which_tool_ended(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash"))
+    _, r = state.apply_event(r, ev("tool_end", ts=210.0, tool="edit"))
+    self.assertEqual(r.get("tool"), "bash")
+    _, r = state.apply_event(r, ev("tool_end", ts=220.0, tool="bash"))
+    self.assertNotIn("tool", r)
+
+  def test_the_shown_id_is_not_set_from_outside(self):
+    _, r = state.apply_event(None, ev("tool_start", tool="bash", tool_id="a", shown_id="x"))
+    _, r = state.apply_event(r, ev("tool_end", ts=210.0, tool="bash", tool_id="a"))
+    self.assertNotIn("tool", r)
+
+  def two_tools(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="read", tool_id="a"))
+    _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="bash", tool_id="b"))
+    return r
+
+  def test_a_stale_end_takes_its_own_call_off_the_record(self):
+    r = self.two_tools()
+    _, r = state.apply_event(r, ev("tool_end", ts=230.0, tool="read", tool_id="a"))
+    status, after = state.apply_event(r, ev("tool_end", ts=220.0, tool="bash", tool_id="b"))
+    self.assertEqual(status, "stale")
+    for k in ("tool", "tool_since", "shown_id", "tool_fps"):
+      self.assertNotIn(k, after)
+    for k in ("state", "state_since", "ts"):
+      self.assertEqual(after[k], r[k], k)
+    self.assertIn("tool", r)  # the input is left alone
+
+  def test_a_stale_end_of_a_call_not_shown_keeps_the_one_shown(self):
+    r = self.two_tools()
+    _, after = state.apply_event(r, ev("tool_end", ts=205.0, tool="read", tool_id="a"))
+    self.assertEqual((after["tool"], after["shown_id"], list(after["tool_fps"])), ("bash", "b", ["b"]))
+
+  def test_an_end_while_waiting_on_another_call_is_no_longer_in_flight(self):
+    for wait in ({"tool": "read", "tool_id": "a"}, {"wait_on": "sub:1"}):
+      r = self.two_tools()
+      _, r = state.apply_event(r, ev("wait", ts=220.0, **wait))
+      status, after = state.apply_event(r, ev("tool_end", ts=230.0, tool="bash", tool_id="b"))
+      self.assertEqual(status, "ignored", wait)
+      self.assertNotIn("b", after.get("tool_fps") or {}, wait)
+      for k in ("state", "state_since", "ts", "wait_tool"):
+        self.assertEqual(after[k], r[k], (wait, k))
+
+  def test_a_late_end_does_not_bring_back_an_ended_record(self):
+    _, gone = state.apply_event(self.two_tools(), ev("end", ts=300.0))
+    for ts in (250.0, 350.0):
+      _, after = state.apply_event(gone, ev("tool_end", ts=ts, tool="bash", tool_id="b"))
+      self.assertIs(after, gone)
+
+  def test_the_shown_id_goes_with_the_tool_it_named(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="a"))
+    _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="edit"))
+    _, r = state.apply_event(r, ev("tool_end", ts=220.0, tool="edit", tool_id="b"))
+    self.assertNotIn("tool", r)
+
+  def test_a_tool_end_during_a_compaction_takes_it_off(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="a"))
+    _, r = state.apply_event(r, ev("compact", ts=210.0))
+    _, r = state.apply_event(r, ev("tool_end", ts=220.0, tool="bash", tool_id="a"))
+    self.assertNotIn("tool", r)
+
   def test_compact_marks_compacting(self):
     _, r = state.apply_event(rec("running"), ev("compact"))
     self.assertEqual(r["tool"], "compacting")
