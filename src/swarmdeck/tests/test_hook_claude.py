@@ -1,7 +1,6 @@
 """Claude hook adapter: payloads from the P0 probe (fixtures/claude) become emits.
 
-Events the probe never saw (TaskCreated, TaskCompleted, CwdChanged, StopFailure,
-PostToolUseFailure, Notification elicitation) use payloads built from the hooks
+Events the probe never saw (CwdChanged, StopFailure, PostToolUseFailure, Notification elicitation) use payloads built from the hooks
 reference, not from a recorded session: those tests are marked DOC-DERIVED.
 """
 import contextlib
@@ -471,15 +470,6 @@ class SubagentTest(HookBase):
     self.fire(self.pre("s1", agent_id="nobody", agent_type="Explore"))
     self.assertIsNone(self.rec("nobody"))
 
-  def test_a_subagents_todo_list_is_its_own(self):
-    self.start()
-    self.fire(fx("SubagentStart"))
-    todos = {"todos": [{"content": "read", "status": "completed"}, {"content": "write", "status": "pending"}]}
-    self.fire(self.post("s1", name="TodoWrite", inp=todos, agent_id=SUB, agent_type="general-purpose"))
-    self.assertEqual(self.rec(SUB)["todos"], [{"label": "read", "status": "completed"},
-                                              {"label": "write", "status": "pending"}])
-    self.assertNotIn("todos", self.rec())
-
   def test_stray_stop_with_an_empty_type_is_ignored(self):
     self.start()
     before = self.rec()
@@ -510,56 +500,7 @@ class SubagentTest(HookBase):
 
 
 class MetaTest(HookBase):
-  """TaskCreated, TaskCompleted and CwdChanged: DOC-DERIVED payloads."""
-
-  def task(self, event, tid, subject="x"):
-    self.fire(doc_payload(event, task_id=tid, task_subject=subject))
-
-  def test_task_progress_counts_done_over_total(self):
-    self.start()
-    for i in "123":
-      self.task("TaskCreated", i)
-    self.assertEqual(self.rec()["progress"], "0/3")
-    self.task("TaskCompleted", "2")
-    self.assertEqual(self.rec()["progress"], "1/3")
-    self.task("TaskCreated", "4")
-    self.task("TaskCompleted", "1")
-    self.assertEqual(self.rec()["progress"], "2/4")
-
-  def test_task_events_are_idempotent(self):
-    self.start()
-    self.task("TaskCreated", "1")
-    self.task("TaskCreated", "1")
-    self.task("TaskCompleted", "1")
-    self.task("TaskCompleted", "1")
-    self.assertEqual(self.rec()["progress"], "1/1")
-
-  def test_completed_without_a_created_counts_in_the_total(self):
-    self.start()
-    self.task("TaskCompleted", "9")
-    self.assertEqual(self.rec()["progress"], "1/1")
-
-  def test_task_events_leave_state_and_time_alone(self):
-    self.start()
-    self.fire(fx("PreToolUse"))
-    before = self.rec()
-    self.task("TaskCreated", "1")
-    after = self.rec()
-    for k in ("state", "ts", "state_since", "tool", "tool_since"):
-      self.assertEqual(after.get(k), before.get(k), k)
-
-  def test_task_events_do_not_create_or_revive_a_record(self):
-    self.task("TaskCreated", "1")
-    self.assertEqual(store.load_all(), [])
-    self.start()
-    self.fire(fx("SessionEnd"))
-    self.task("TaskCreated", "1")
-    self.assertEqual(self.rec(), {"id": SID, "state": "gone", "ts": self.rec()["ts"]})
-
-  def test_task_payload_without_an_id_is_ignored(self):
-    self.start()
-    self.fire(doc_payload("TaskCreated", task_subject="x"))
-    self.assertNotIn("progress", self.rec())
+  """CwdChanged: DOC-DERIVED payloads."""
 
   def test_cwd_changed_updates_cwd_only(self):
     self.start()
@@ -575,6 +516,78 @@ class MetaTest(HookBase):
     self.start()
     self.fire(doc_payload("CwdChanged", old_cwd="/a", new_cwd="/b", cwd="/a"))
     self.assertEqual(self.rec()["cwd"], "/b")
+
+
+class NoTodoListTest(HookBase):
+  """The agent's own task list is not read: the estimator is the only source of steps."""
+
+  INPUTS = (("TodoWrite", {"todos": [{"content": "a", "status": "in_progress"}]}),
+            ("TaskUpdate", {"taskId": "1", "status": "completed", "subject": "a"}))
+
+  def old_record(self, **kw):
+    """The running agent's record as an older version left it, with a task list."""
+    self.start()
+    old = {"todos": [{"id": "1", "label": "a", "status": "completed"},
+                     {"id": "2", "label": "b", "status": "pending"}],
+           "task_ids": ["1", "2"], "task_done": ["1"], "progress": "1/2"}
+    old.update(kw)
+    store.update(SID, lambda rec: dict(rec, **old))
+
+  def test_the_list_tools_end_like_any_other_tool(self):
+    for agent in ({}, {"agent_id": SUB, "agent_type": "general-purpose"}):
+      left = []
+      for name, inp in self.INPUTS + (("Read", {}),):
+        shutil.rmtree(self.root, True)
+        self.now = 1000000.0
+        self.start()
+        self.fire(fx("SubagentStart"))
+        self.fire(self.pre("t1", name=name, inp=inp, **agent))
+        self.fire(self.post("t1", name=name, inp=inp, **agent))
+        recs = {r["id"]: {k: v for k, v in r.items() if k != "fp_last"} for r in store.load_all()}
+        self.assertEqual(sorted(recs), sorted([SID, SUB]))
+        left.append(recs)
+      self.assertEqual(left[0], left[2])
+      self.assertEqual(left[1], left[2])
+
+  def test_task_events_of_an_older_plugin_do_nothing(self):
+    for event in ("TaskCreated", "TaskCompleted"):
+      for agent in ({}, {"agent_id": SUB}):
+        p = doc_payload(event, task_id="1", task_subject="x", **agent)
+        self.fire(p)
+        self.assertEqual(store.load_all(), [])
+    self.start()
+    self.fire(fx("SubagentStart"))
+    before, n = store.load_all(), len(self.published)
+    for event in ("TaskCreated", "TaskCompleted"):
+      for agent in ({}, {"agent_id": SUB}):
+        self.fire(doc_payload(event, task_id="1", task_subject="x", **agent))
+    self.assertEqual(store.load_all(), before)
+    self.assertEqual(len(self.published), n)
+
+  def test_the_next_prompt_clears_a_list_an_older_version_stored(self):
+    self.old_record()
+    self.fire(self.post("t1"))
+    self.assertIn("todos", self.rec())
+    self.fire(fx("UserPromptSubmit"))
+    r = self.rec()
+    self.assertEqual(r["state"], "running")
+    for k in ("todos", "task_ids", "task_done", "progress"):
+      self.assertNotIn(k, r)
+
+  def test_a_progress_that_is_not_the_lists_count_stays(self):
+    self.old_record(progress="5/9")
+    self.fire(fx("UserPromptSubmit"))
+    self.assertEqual(self.rec()["progress"], "5/9")
+    self.assertNotIn("task_ids", self.rec())
+
+  def test_leftover_fields_of_any_shape_do_not_stop_a_prompt(self):
+    self.old_record(todos=5, task_ids=7, task_done={"a": 1})
+    self.fire(fx("Stop"))
+    self.fire(fx("UserPromptSubmit"))
+    r = self.rec()
+    self.assertEqual(r["state"], "running")
+    for k in ("todos", "task_ids", "task_done"):
+      self.assertNotIn(k, r)
 
 
 class GuardTest(HookBase):
@@ -602,7 +615,7 @@ class GuardTest(HookBase):
            '{"session_id": ""}', '{"session_id": ["a"]}', "[" * 200000, "\x00\xff\\ufffd",
            '{"session_id": "s", "tool_name": 7, "tool_use_id": {}, "cwd": 3}']
     for raw in bad:
-      for event in ("SessionStart", "PreToolUse", "SubagentStart", "TaskCreated", "SessionEnd"):
+      for event in ("SessionStart", "PreToolUse", "SubagentStart", "CwdChanged", "SessionEnd"):
         code, out, err = self.run_hook(None, event=event, raw=raw)
         self.assertEqual((code, out), (0, ""), (raw[:20], event))
         self.assertLessEqual(len(err.splitlines()), 1, (raw[:20], event))
@@ -1380,7 +1393,7 @@ if __name__ == "__main__":
 
 
 class ExtrasTest(HookBase):
-  """Repo, title and task list kept on the record beside the state."""
+  """Repo and title kept on the record beside the state."""
 
   def transcript(self, *lines):
     path = os.path.join(self.tmp, "t.jsonl")
@@ -1431,19 +1444,3 @@ class ExtrasTest(HookBase):
     r = self.rec()
     self.assertNotIn("repo", r)
     self.assertIs(r["nogit"], True)
-
-  def test_todowrite_sets_the_task_list(self):
-    self.start()
-    todos = {"todos": [{"content": "a", "status": "in_progress"}, {"content": "b", "status": "bogus"}]}
-    self.fire(self.post("t1", name="TodoWrite", inp=todos))
-    self.assertEqual(self.rec()["todos"], [{"label": "a", "status": "in_progress"}])
-
-  def test_task_hooks_build_the_task_list(self):
-    self.start()
-    self.fire(doc_payload("TaskCreated", task_id="1", task_subject="first"))
-    self.fire(doc_payload("TaskCreated", task_id="2", task_subject="second"))
-    self.fire(self.post("u1", name="TaskUpdate", inp={"taskId": "1", "status": "in_progress"}))
-    self.fire(doc_payload("TaskCompleted", task_id="2", task_subject="second"))
-    self.assertEqual([(t["label"], t["status"]) for t in self.rec()["todos"]],
-                     [("first", "in_progress"), ("second", "completed")])
-    self.assertEqual(self.rec()["progress"], "1/2")

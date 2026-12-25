@@ -31,12 +31,11 @@ modules provide come through `Ctx.facts`, each optional:
 Record fields read: id, state, state_since, ts, window, pane, cwd, repo, nogit, label,
 title, short_title, branch, worktree, progress, estimate, loop, loop_est, drift,
 why/kind (strip), parent, headless, bg, source, agent_type (sub-agents); for the detail: tool,
-tool_since (activity), next (the agent's next action), todos [{"label", "status"}] (the
-agent's own task list: pending, in_progress, completed) else milestones [{"label",
-"status"}] (the estimator's: done, skipped, pending, followup; an old {"label", "done"}
-still reads), loop_text, drift_text, model, effort, context (%), mcp (count), tokens_in,
-tokens_out (numbers or text such as "233k"), pr_jira, prompt_jira, jira (Jira keys, see
-_jira_keys), pr, pr_url (its page).
+tool_since (activity), next (the agent's next action), milestones [{"label", "status"}]
+(the estimator's: done, skipped, pending, followup; an old {"label", "done"} still reads),
+loop_text, drift_text, model, effort, context (%), mcp (count), tokens_in, tokens_out
+(numbers or text such as "233k"), pr_jira, prompt_jira, jira (Jira keys, see _jira_keys),
+pr, pr_url (its page).
 """
 import math
 import os
@@ -116,7 +115,6 @@ def fmt_tokens(v):
 
 
 MILESTONE_STATUS = ("done", "skipped", "pending", "followup")
-TODO_STATUS = ("pending", "in_progress", "completed")
 
 
 def _milestones(v):
@@ -132,16 +130,6 @@ def _milestones(v):
     if st not in MILESTONE_STATUS:
       st = "done" if m.get("done") else "pending"
     out.append((label, st))
-  return out or None
-
-
-def _todos(v):
-  """[(label, status)] from the agent's own task list, or None."""
-  out = []
-  for t in v if isinstance(v, list) else []:
-    label = _str(t.get("label")) if isinstance(t, dict) else None
-    if label and t.get("status") in TODO_STATUS:
-      out.append((label, t["status"]))
   return out or None
 
 
@@ -227,8 +215,7 @@ class Agent(object):
     self.br = _str(git.get("branch")) or _str(rec.get("branch"))
     self.title = _str(rec.get("label")) or _str(rec.get("title")) or self.wt or self.br or self.repo or self.id
     self.short_title = _str(rec.get("short_title"))
-    self.todos = _todos(rec.get("todos"))
-    self.measured = render_tmux.measured(rec.get("progress")) or self._todo_count()
+    self.measured = render_tmux.measured(rec.get("progress"))
     self.estimate = render_tmux.estimate(rec, self.st)
     self.loop = _num(rec.get("loop")) or (True if rec.get("loop_est") else None)
     self.drift = bool(rec.get("drift"))
@@ -249,11 +236,6 @@ class Agent(object):
     self.pr = pr or None
     self.jira_url = links.jira_url(facts.get("jira_url"), self.jira)
     self.pr_url = links.safe(rec.get("pr_url")) if self.pr == _nat(rec.get("pr")) else None
-
-  def _todo_count(self):
-    if not self.todos:
-      return None
-    return sum(1 for _, s in self.todos if s == "completed"), len(self.todos)
 
   def _since(self):
     if self.st in (state.DELEGATING, state.ASLEEP):  # no record has these: since the turn ended
@@ -593,8 +575,7 @@ class _Sub(object):
     self.since = rec.get("state_since", rec.get("ts"))
     self.title = _str(rec.get("label")) or _str(rec.get("agent_type")) or "subagent"
     self.type = _str(rec.get("agent_type")) if _str(rec.get("label")) else None
-    self.todos = _todos(rec.get("todos"))
-    self.measured = render_tmux.measured(rec.get("progress")) or Agent._todo_count(self)
+    self.measured = render_tmux.measured(rec.get("progress"))
     self.estimate = None
 
 
@@ -693,23 +674,11 @@ def _doing(ctx, a):
 
 
 def _steps(a):
-  """[(label, kind)]: done, current, todo, skipped or followup. The agent's own task list
-  wins over the estimator's milestones. One step is current, and only while the agent is
-  active: the task in progress, else the first one not done. A finished run has no current
-  step; what it left undone stays to do (or skipped, when the estimator says so)."""
+  """[(label, kind)]: done, current, todo, skipped or followup, from the estimator's
+  milestones. One step is current, and only while the agent is active: the first one not
+  done. A finished run has no current step; what it left undone stays to do (or skipped,
+  when the estimator says so)."""
   active = a.st not in REST
-  if a.todos:
-    cur = active and not any(s == "in_progress" for _, s in a.todos)
-    out = []
-    for label, s in a.todos:
-      if s == "completed":
-        out.append((label, "done"))
-      elif active and (s == "in_progress" or cur):
-        out.append((label, "current"))
-        cur = False
-      else:
-        out.append((label, "todo"))
-    return out
   if not a.steps:
     return None
   out, cur = [], active

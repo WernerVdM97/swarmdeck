@@ -248,9 +248,6 @@ def apply_event(rec, ev):
     for k in _RUN_KEYS:
       if k in _RESERVED or ev.get(k) is None:  # an emitted estimate survives
         r.pop(k, None)
-    todos = r.get("todos")
-    if isinstance(todos, list) and all(isinstance(t, dict) and t.get("status") == "completed" for t in todos):
-      r.pop("todos", None)  # a finished list belongs to the last run
   elif not (cur in _ACTIVE and (to in _ACTIVE or to == "done")):
     r.pop("run_since", None)
   held = rec.get("held_tool") if rec is not None else None

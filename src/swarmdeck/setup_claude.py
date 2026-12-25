@@ -13,7 +13,9 @@ import time
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
           "PermissionRequest", "PermissionDenied", "Notification", "SubagentStart",
           "SubagentStop", "PreCompact", "PostCompact", "Stop", "StopFailure", "Interrupt",
-          "TaskCreated", "TaskCompleted", "CwdChanged", "SessionEnd")
+          "CwdChanged", "SessionEnd")
+# Events an older version added: any run takes them out
+RETIRED = ("TaskCreated", "TaskCompleted")
 MATCHERS = {
   "Notification": "elicitation_dialog|elicitation_url_dialog|elicitation_response|elicitation_complete",
 }
@@ -82,12 +84,16 @@ def _add(data):
   return added
 
 
-def _remove(data):
+def _exactly_ours(hook, event):
+  return hook.get("command") == COMMAND % event
+
+
+def _remove(data, events=EVENTS + RETIRED, mine=_mine):
   hooks = data.get("hooks")
   if not isinstance(hooks, dict):
     return []
   removed = []
-  for event in EVENTS:
+  for event in events:
     entries = hooks.get(event)
     if not isinstance(entries, list):
       continue
@@ -97,7 +103,7 @@ def _remove(data):
       if not isinstance(inner, list):
         kept.append(e)
         continue
-      rest = [h for h in inner if not (isinstance(h, dict) and _mine(h, event))]
+      rest = [h for h in inner if not (isinstance(h, dict) and mine(h, event))]
       if len(rest) == len(inner):
         kept.append(e)
         continue
@@ -160,12 +166,17 @@ def run(remove=False, path=None):
       "the swarmdeck plugin is enabled in %s, and its hooks would fire alongside these. "
       "Use the plugin alone, or disable it first (/plugin disable swarmdeck@swarmdeck)." % path)
   changed = _remove(data) if remove else _add(data)
-  if not changed:
+  # nobody asked for this one: a command somebody changed stays
+  retired = [] if remove else _remove(data, RETIRED, _exactly_ours)
+  if not changed and not retired:
     return ["%s: no swarmdeck hooks to remove" % path if remove
             else "%s: swarmdeck hooks already set up" % path]
   lines = []
   if os.path.exists(path):
     lines.append("backup: %s" % _backup(path))
   _write(path, data)
-  lines.append("%s %d events in %s" % ("removed" if remove else "added", len(changed), path))
+  if changed:
+    lines.append("%s %d events in %s" % ("removed" if remove else "added", len(changed), path))
+  if retired:
+    lines.append("removed %d retired events from %s" % (len(retired), path))
   return lines

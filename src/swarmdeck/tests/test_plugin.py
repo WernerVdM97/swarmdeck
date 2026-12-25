@@ -36,7 +36,7 @@ class HooksTest(unittest.TestCase):
 
   def test_it_covers_every_event_swd_knows(self):
     self.assertEqual(set(self.hooks), set(hook_claude.KNOWN))
-    self.assertEqual(len(self.hooks), 19)
+    self.assertEqual(len(self.hooks), 17)
 
   def test_each_event_runs_the_guarded_command(self):
     for event, entries in self.hooks.items():

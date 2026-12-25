@@ -564,7 +564,7 @@ class TreeTest(LayoutCase):
 
   def test_sub_row_progress_sits_in_the_parents_count_slot(self):
     subs = self.subs()
-    subs[1]["todos"] = [{"label": "a", "status": "completed"}, {"label": "b", "status": "pending"}]
+    subs[1]["progress"] = "1/2"
     rows = texts(layout.agent_list(ctx_of(subs), 62).lines)
     self.assertTrue(any("1/2" in r for r in rows[2:]))
 
@@ -944,6 +944,24 @@ class DetailTest(LayoutCase):
     rows = texts(self.lines(rec={"milestones": None, "progress": "7/7", "state": "done"}))
     self.assertTrue(any(r.endswith(" 7 done") for r in rows))
     self.assertFalse(any("to do" in r for r in rows))
+
+  def test_a_task_list_an_older_version_stored_is_not_shown(self):
+    old = {"todos": [{"id": "1", "label": "OLDLIST a", "status": "completed"},
+                     {"id": "2", "label": "OLDLIST b", "status": "in_progress"}],
+           "task_ids": ["1", "2"], "task_done": ["1"]}
+    subs = lambda **kw: [rec("s", "running", parent="1", pane=None, label="job", **kw)]
+    for extra in ({}, {"milestones": None}, {"milestones": None, "progress": None}):
+      for tier in ("nerd", "plain"):
+        for is_open in (False, True):
+          new = ctx_of([rich(**extra)] + subs(), tier=tier, facts=rich_facts(), selected="1", open=is_open)
+          was = ctx_of([rich(**dict(old, **extra))] + subs(**old), tier=tier, facts=rich_facts(),
+                       selected="1", open=is_open)
+          for draw in (lambda c: layout.popup(c, 58, 22), lambda c: layout.popup(c, 56, 20, boxed=False),
+                       lambda c: layout.cli(c, 132, 26), lambda c: layout.cli(c, 70, 26)):
+            self.assertEqual(cells.to_ansi(draw(was)), cells.to_ansi(draw(new)))
+    rows = texts(self.lines(rec=old))
+    self.assertTrue(any("ledger" in r for r in rows))
+    self.assertFalse(any("OLDLIST" in r for r in rows))
 
   def test_milestones_ignore_junk_items(self):
     junk = [{"label": "ok", "done": True}, "x", None, {"done": True}, {"label": "", "done": 1},

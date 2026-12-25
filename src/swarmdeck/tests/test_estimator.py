@@ -214,8 +214,28 @@ class DigestTest(Case):
     self.assertIn("The job has no retry; adding one now.", d)
     self.assertIn("Read", d)
     self.assertIn("Edit", d)
-    self.assertIn("in_progress", d)  # todo state
-    self.assertIn("add retry", d)
+
+  def test_the_agents_own_task_list_is_not_in_the_digest(self):
+    for r, purpose in ((rec(), "plan"), (planned(est_at=None), "grade")):
+      d = estimator.digest(r, purpose)
+      self.assertIn("TodoWrite", d)  # the tool's name, like any other
+      for part in ("in_progress", "add retry", "write test", "Todo state"):
+        self.assertNotIn(part, d)
+
+  def test_the_whole_digest_of_a_plan_and_a_grade(self):
+    write(self.path(), [
+      line(type="user", message={"role": "user", "content": "Add a retry"}),
+      line(type="assistant", message={"role": "assistant", "content": [
+        {"type": "text", "text": "Reading the job."},
+        {"type": "tool_use", "id": "t1", "name": "Read", "input": {}},
+        {"type": "tool_use", "id": "t2", "name": "Read", "input": {}},
+        {"type": "tool_use", "id": "t3", "name": "Edit", "input": {}}]})])
+    end = "Recent assistant notes:\n- Reading the job.\nRecent tools: Read x2, Edit"
+    self.assertEqual(estimator.digest(rec(transcript=self.path(), title="Retry"), "plan"),
+                     "Goal (the user's latest prompt): Add a retry\nSession title: Retry\n" + end)
+    self.assertEqual(estimator.digest(planned(transcript=self.path()), "grade"),
+                     "Goal: the goal\nMilestones:\n[ ] 1. a\n[ ] 2. b\n[ ] 3. c\n"
+                     "Previous estimate: 0%\n" + end)
 
   def test_no_tool_results_inputs_or_paths(self):
     d = estimator.digest(rec(), "plan")
@@ -228,9 +248,6 @@ class DigestTest(Case):
       lines.append(line(type="assistant", message={"role": "assistant", "content": [
         {"type": "text", "text": ("step %d " % i) * 300},
         {"type": "tool_use", "id": "t%d" % i, "name": "Tool%d" % (i % 50), "input": {}}]}))
-    lines.append(line(type="assistant", message={"role": "assistant", "content": [
-      {"type": "tool_use", "id": "x", "name": "TodoWrite", "input": {"todos": [
-        {"content": "todo " * 400, "status": "pending"}] * 100}}]}))
     write(self.path(), lines)
     for purpose, r in (("plan", rec(transcript=self.path())),
                        ("grade", planned(transcript=self.path()))):
@@ -1394,8 +1411,7 @@ class GoalTest(Case):
         {"type": "text", "text": ("note %d " % i) + "n" * 300},
         {"type": "tool_use", "id": "t%d" % i, "name": "Tool%d" % i, "input": {}}]}})
     write(path, [json.dumps(x) for x in lines])
-    todos = [{"content": "todo item %d " % i + "t" * 70, "status": "pending"} for i in range(10)]
-    d = estimator.digest(rec(transcript=path, todos=todos, title="t" * 80), "plan")
+    d = estimator.digest(rec(transcript=path, title="t" * 80), "plan")
     self.assertLessEqual(len(d), estimator.MAX_DIGEST)
     self.assertIn("Tool7", d)
     self.assertTrue(d.startswith("Goal (the user's latest prompt): ok"))

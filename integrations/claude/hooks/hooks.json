@@ -172,28 +172,6 @@
         ]
       }
     ],
-    "TaskCreated": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -v swd >/dev/null 2>&1 && swd hook claude TaskCreated; true",
-            "async": true
-          }
-        ]
-      }
-    ],
-    "TaskCompleted": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -v swd >/dev/null 2>&1 && swd hook claude TaskCompleted; true",
-            "async": true
-          }
-        ]
-      }
-    ],
     "CwdChanged": [
       {
         "hooks": [

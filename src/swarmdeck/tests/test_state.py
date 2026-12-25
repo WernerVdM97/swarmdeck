@@ -1115,11 +1115,3 @@ class LoopTest(unittest.TestCase):
     r = state.apply_event(None, {"id": "a", "event": "prompt", "ts": 1.0, "loop": 9, "drift": True})[1]
     self.assertNotIn("loop", r)
     self.assertNotIn("drift", r)
-
-  def test_a_finished_todo_list_goes_with_its_run(self):
-    done = [{"label": "a", "status": "completed"}]
-    open_ = [{"label": "a", "status": "pending"}]
-    for todos, kept in ((done, False), (open_, True)):
-      r = {"id": "a", "state": "done", "ts": 1.0, "state_since": 1.0, "todos": todos}
-      r = state.apply_event(r, {"id": "a", "event": "prompt", "ts": 2.0})[1]
-      self.assertEqual("todos" in r, kept)

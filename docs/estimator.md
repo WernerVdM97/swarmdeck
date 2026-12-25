@@ -18,7 +18,7 @@ Measured cost is about USD 0.0003 warm and USD 0.0013 cold per call (about 1.5K 
 
 ## What it sends
 
-The goal, the session title, todo state, the last few assistant notes and tool names, at most about 5,000 characters in all, to Anthropic through `claude -p`. The goal is the latest prompt (up to 600 characters); when it is short (under 200 characters) it also carries up to two earlier prompts and the head and tail of the agent message they answer (up to 1,200 characters), so "yes, go" or "sorry continue" is graded against what it agreed to. The goal is at most 2,000 characters.
+The goal, the session title, the last few assistant notes and tool names, at most about 5,000 characters in all, to Anthropic through `claude -p`. The goal is the latest prompt (up to 600 characters); when it is short (under 200 characters) it also carries up to two earlier prompts and the head and tail of the agent message they answer (up to 1,200 characters), so "yes, go" or "sorry continue" is graded against what it agreed to. The goal is at most 2,000 characters.
 
 It runs with no tools, no MCP, no slash commands, no session persistence and an empty working directory under the state root, and carries `SWD_ESTIMATOR=1` so swd's own hooks ignore it. It never sends a tool result, a tool input or a file path.
 

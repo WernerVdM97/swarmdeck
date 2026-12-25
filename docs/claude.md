@@ -6,13 +6,13 @@ Claude Code is swarmdeck's reference adapter: `swd hook claude EVENT` reads one 
 
 Two routes, never both.
 
-- The plugin in `integrations/claude/`: `hooks/hooks.json` for the 19 events. It needs `swd` on your PATH; without it each hook does nothing. Install with `install.sh --claude` or `/plugin install swarmdeck --marketplace WernerVdM97/swarmdeck`.
+- The plugin in `integrations/claude/`: `hooks/hooks.json` for the 17 events. It needs `swd` on your PATH; without it each hook does nothing. Install with `install.sh --claude` or `/plugin install swarmdeck --marketplace WernerVdM97/swarmdeck`.
 - The install hint: a second, synchronous `SessionStart` hook runs `hooks/hint.sh` only when `swd` is missing. It prints a `systemMessage` with the install one-liner at most once a day (a stamp file in `${CLAUDE_PLUGIN_DATA}`, or `~/.cache/swarmdeck` when that is unset). A synchronous `systemMessage` is shown to you and stays out of the model's context (checked on Claude Code 2.1.348); it must not become `async`, because Claude Code delivers an async hook's `systemMessage` to the model instead. Every other hook stays silent.
-- `swd setup claude`: writes the same entries into `~/.claude/settings.json` after a timestamped backup (`settings.json.swarmdeck-<timestamp>.bak`), leaves every other key and hook alone, and does nothing the second time. `swd setup claude --remove` deletes only swarmdeck's entries. It refuses to install while the plugin is enabled; `--remove` still works then.
+- `swd setup claude`: writes the same entries into `~/.claude/settings.json` after a timestamped backup (`settings.json.swarmdeck-<timestamp>.bak`), leaves every other key and hook alone, and does nothing the second time. Run after an update, it also takes out swarmdeck's own entries for events it no longer uses. `swd setup claude --remove` deletes only swarmdeck's entries. It refuses to install while the plugin is enabled; `--remove` still works then.
 
 Each entry runs `command -v swd >/dev/null 2>&1 && swd hook claude EVENT; true`, with `"async": true` on all but `SessionEnd`, which stays synchronous with `"timeout": 2` so the agent's record is reaped before Claude exits. Only `Notification` has a matcher, for the MCP elicitation types. The events:
 
-`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`, `Stop`, `StopFailure`, `Interrupt`, `TaskCreated`, `TaskCompleted`, `CwdChanged`, `SessionEnd`.
+`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`, `Stop`, `StopFailure`, `Interrupt`, `CwdChanged`, `SessionEnd`.
 
 `Interrupt` needs Claude Code 2.1.335 or later. On older versions leave it out: Claude Code before 2.1.89 ignores a whole settings file that names an unknown event, so check `claude --version` before the hooks reach a machine (2.1.101 or later recommended). `swd doctor` lists the events it expects and reports `Interrupt` as optional.
 

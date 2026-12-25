@@ -55,7 +55,7 @@ class AddTest(SetupCase):
   def test_a_missing_file_is_created_with_every_event_and_no_backup(self):
     code, out, err = self.run_cli()
     self.assertEqual((code, err), (0, ""))
-    self.assertIn("added 19 events", out)
+    self.assertIn("added 17 events", out)
     hooks = self.read()["hooks"]
     self.assertEqual(set(hooks), set(hook_claude.KNOWN))
     for event, entries in hooks.items():
@@ -115,7 +115,42 @@ class AddTest(SetupCase):
     self.write({"hooks": {"Stop": [old]}})
     self.run_cli()
     self.assertEqual(self.read()["hooks"]["Stop"], [old])
-    self.assertEqual(len(self.read()["hooks"]), 19)
+    self.assertEqual(len(self.read()["hooks"]), 17)
+
+  def test_a_run_takes_out_its_own_hooks_for_retired_events(self):
+    self.run_cli()
+    want, data = self.read(), self.read()
+    data["hooks"].update({e: [setup_claude.entry(e)] for e in setup_claude.RETIRED})
+    data["hooks"]["TaskCreated"].append({"hooks": [OTHER]})
+    self.write(data)
+    before = self.raw()
+    code, out, err = self.run_cli()
+    self.assertEqual((code, err), (0, ""))
+    self.assertIn("removed 2 retired events from", out)
+    self.assertNotIn("added", out)
+    want["hooks"]["TaskCreated"] = [{"hooks": [OTHER]}]
+    self.assertEqual(self.read(), want)
+    (backup,) = self.backups()
+    with open(backup) as f:
+      self.assertEqual(f.read(), before)
+    self.assertIn("already set up", self.run_cli()[1])
+    self.assertEqual(self.backups(), [backup])
+
+  def test_a_run_leaves_a_command_with_more_in_it_than_ours(self):
+    self.run_cli()
+    data = self.read()
+    commands = ["~/log.sh; swd hook claude TaskCreated", "my-swd hook claude TaskCreated"]
+    data["hooks"]["TaskCreated"] = [{"hooks": [{"type": "command", "command": c} for c in commands]}]
+    self.write(data)
+    self.assertIn("already set up", self.run_cli()[1])
+    self.assertEqual(self.read(), data)
+
+  def test_a_run_that_adds_and_removes_says_both(self):
+    self.write({"hooks": {"TaskCompleted": [setup_claude.entry("TaskCompleted")]}})
+    out = self.run_cli()[1]
+    self.assertIn("added 17 events", out)
+    self.assertIn("removed 1 retired events from", out)
+    self.assertNotIn("TaskCompleted", self.read()["hooks"])
 
   def test_the_notification_matcher_is_kept(self):
     self.run_cli()
@@ -136,13 +171,13 @@ class AddTest(SetupCase):
     self.assertTrue(os.path.islink(self.path))
     with open(real) as f:
       data = json.load(f)
-    self.assertEqual((data["model"], len(data["hooks"])), ("opus", 19))
+    self.assertEqual((data["model"], len(data["hooks"])), ("opus", 17))
 
   def test_the_result_satisfies_doctor(self):
     self.run_cli()
     status, detail, _ = cli._check_hooks()
     self.assertEqual(status, "ok", detail)
-    self.assertIn("18 events", detail)
+    self.assertIn("16 events", detail)
     self.assertIn("Interrupt present", detail)
 
 
@@ -207,7 +242,7 @@ class RemoveTest(SetupCase):
     self.run_cli()
     code, out, err = self.run_cli("--remove")
     self.assertEqual((code, err), (0, ""))
-    self.assertIn("removed 19 events", out)
+    self.assertIn("removed 17 events", out)
     self.assertEqual(self.read(), original)
     self.assertEqual(len(self.backups()), 2)
 
@@ -222,6 +257,13 @@ class RemoveTest(SetupCase):
     self.write({"hooks": {"Stop": [mixed]}})
     self.run_cli("--remove")
     self.assertEqual(self.read(), {"hooks": {"Stop": [{"matcher": "x", "hooks": [OTHER]}]}})
+
+  def test_hooks_only_an_older_version_added_are_removed_too(self):
+    old = {e: [setup_claude.entry(e)] for e in ("Stop", "TaskCreated", "TaskCompleted")}
+    old["TaskCreated"].append({"hooks": [OTHER]})
+    self.write({"hooks": old})
+    self.run_cli("--remove")
+    self.assertEqual(self.read(), {"hooks": {"TaskCreated": [{"hooks": [OTHER]}]}})
 
   def test_nothing_to_remove_writes_and_backs_up_nothing(self):
     self.write({"hooks": {"Stop": [{"hooks": [OTHER]}]}})

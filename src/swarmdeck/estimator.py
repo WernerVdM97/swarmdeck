@@ -31,7 +31,7 @@ events from starting more than one child; the child removes it when it is done. 
 charged COST_FLOOR, and a charge the ledger would not take goes to a per-day sidecar that
 `due` adds to the day's spend.
 
-The digest holds the goal, todo state, recent assistant notes and tool names, never a tool
+The digest holds the goal, recent assistant notes and tool names, never a tool
 result, a tool input or a path. The model call is the seam `call_model`; SWD_ESTIMATOR_CMD
 (a path) replaces `claude -p` with a fake that gets the purpose as its argument and the
 prompt on stdin, and prints the same JSON.
@@ -67,7 +67,6 @@ DRIFT_AFTER = 2  # grades in a row that must see drift before it shows
 MAX_NOTE = 240
 MAX_NOTES = 6
 MAX_TOOLS = 30
-MAX_TODOS = 10
 MAX_MILESTONES = 7
 MIN_MILESTONES = 3
 MAX_FOLLOWUPS = 3
@@ -527,9 +526,9 @@ def goal_of(lines):
 
 
 def scan(path, since=None):
-  """{goal, notes, tools, todos} from the end of a transcript, None when unreadable or empty.
-  Only assistant text and tool names are kept (and todo content): never a tool input or
-  result. With `since`, assistant lines stamped before it are left out."""
+  """{goal, notes, tools} from the end of a transcript, None when unreadable or empty.
+  Only assistant text and tool names are kept: never a tool input or result. With
+  `since`, assistant lines stamped before it are left out."""
   if not isinstance(path, str) or not os.path.isabs(path) or not os.path.isfile(path):
     return None
   try:
@@ -541,7 +540,7 @@ def scan(path, since=None):
       goal = goal_of(head[:first + 1]) if first is not None else None
   except (OSError, ValueError):
     return None
-  notes, tools, todos = [], [], None
+  notes, tools = [], []
   for o in tail:
     if o.get("type") != "assistant" or not isinstance(o.get("message"), dict):
       continue
@@ -556,23 +555,11 @@ def scan(path, since=None):
         if (since is None or at is None or at > since) and _clean(b["text"], 1):
           notes.append(_clean(b["text"], MAX_NOTE))
       elif b.get("type") == "tool_use" and isinstance(b.get("name"), str):
-        if b["name"] == "TodoWrite" and isinstance(b.get("input"), dict):
-          todos = _todos(b["input"].get("todos"))
         if since is None or at is None or at > since:
           tools.append(_TOOL_BAD.sub("_", b["name"])[:40])
-  if not goal and not notes and not tools and not todos:
+  if not goal and not notes and not tools:
     return None
-  return {"goal": goal, "notes": notes[-MAX_NOTES:], "tools": tools[-MAX_TOOLS:], "todos": todos}
-
-
-def _todos(items):
-  out = []
-  if isinstance(items, list):
-    for t in items:
-      if isinstance(t, dict) and isinstance(t.get("content"), str) \
-          and t.get("status") in ("pending", "in_progress", "completed"):
-        out.append((t["status"], _clean(t["content"], 80)))
-  return out[:MAX_TODOS]
+  return {"goal": goal, "notes": notes[-MAX_NOTES:], "tools": tools[-MAX_TOOLS:]}
 
 
 def _tool_line(tools):
@@ -614,9 +601,6 @@ def build(rec, purpose):
     if isinstance(rec.get("next"), str) and rec["next"]:
       prev += "; it planned next: " + _clean(rec["next"], MAX_NEXT)
     out.append(prev)
-  if got["todos"]:
-    out.append("Todo state:")
-    out.extend("- %s: %s" % t for t in got["todos"])
   if got["notes"]:
     out.append("Recent assistant notes:")
     out.extend("- " + n for n in got["notes"])

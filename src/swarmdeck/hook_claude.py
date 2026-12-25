@@ -4,8 +4,8 @@ Runs inside a hook, so it never blocks and never speaks: it always exits 0, writ
 nothing to stdout (some hooks feed stdout back to Claude) and at most one line to
 stderr.
 
-Events the probe never saw (TaskCreated, TaskCompleted, CwdChanged, StopFailure,
-PostToolUseFailure, PermissionDenied, Notification elicitation) follow the hooks reference.
+Events the probe never saw (CwdChanged, StopFailure, PostToolUseFailure, PermissionDenied,
+Notification elicitation) follow the hooks reference.
 
 Subagents (observed live on Claude 2.1.340): SubagentStart
 carries only agent_id and agent_type; the subagent's own tool events carry both; its
@@ -17,8 +17,8 @@ shows as `delegating` (state.effective_state), so a killed one must not count: s
 
 Beyond state, the hook keeps on the record: repo (the git repo, resolved at SessionStart,
 on a cd and at a prompt while unknown; nogit outside one), title (the transcript's last
-custom or ai title, at a prompt and at Stop), todos (the agent's own task list), home and face
-(the folder Claude was started in, $CLAUDE_PROJECT_DIR, and the face it fixes: see home.py).
+custom or ai title, at a prompt and at Stop), home and face (the folder Claude was started in,
+$CLAUDE_PROJECT_DIR, and the face it fixes: see home.py).
 """
 import hashlib
 import json
@@ -37,14 +37,12 @@ MAX_PENDING = 16
 PENDING_TTL = 60  # seconds a queued subagent description waits for its SubagentStart
 TITLE_BYTES = 64 * 1024
 MAX_TITLE = 120
-MAX_TODOS = 30
 # Notification types that mean "an MCP server wants input"; permission_prompt is
 # already covered by PermissionRequest and idle_prompt is not a state
 _INPUT_NOTES = frozenset(["elicitation_dialog", "elicitation_url_dialog"])
 # Notification types that mean "the MCP elicitation was answered or finished"
 _INPUT_DONE = frozenset(["elicitation_response", "elicitation_complete"])
 MAX_STDIN = 16 * 1024 * 1024
-MAX_TASKS = 500
 MAX_BG = 50
 LATE_PROMPT = 1.0  # seconds a prompt may be overtaken by the compaction that starts its turn
 # Hard stop for a hook that hangs (a stuck lock or stdin): Claude would wait on it
@@ -71,7 +69,7 @@ _SIMPLE = {
 KNOWN = frozenset(_SIMPLE) | frozenset([
   "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied",
   "Notification",
-  "SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "CwdChanged"])
+  "SubagentStart", "SubagentStop", "CwdChanged"])
 
 
 def _str(v):
@@ -182,17 +180,15 @@ def _sub_live(rec, ev):
   return ev if rec and rec.get("state") in _SUB_LIVE else None
 
 
-def _task_meta(kind, task_id):
-  def fields(rec):
-    created = list(rec.get("task_ids") or ())
-    done = list(rec.get("task_done") or ())
-    if task_id not in created and len(created) < MAX_TASKS:
-      created.append(task_id)
-    if kind == "completed" and task_id not in done and len(done) < MAX_TASKS:
-      done.append(task_id)
-    return {"task_ids": created, "task_done": done,
-            "progress": "%d/%d" % (len(done), len(created))}
-  return fields
+def _drop_task_list(rec):
+  """Fields that clear the agent's own task list, and the progress counted from it, which
+  versions up to 0.2 kept on the record: nothing would ever update them again."""
+  out = {k: None for k in ("todos", "task_ids", "task_done") if k in rec}
+  ids, done = rec.get("task_ids"), rec.get("task_done")
+  if isinstance(ids, list) and isinstance(done, list) \
+      and rec.get("progress") == "%d/%d" % (len(done), len(ids)):
+    out["progress"] = None
+  return out
 
 
 def _existing(rec, ev):
@@ -317,40 +313,6 @@ def _clean_text(v, n):
   return " ".join(v.split())[:n] if isinstance(v, str) else None
 
 
-def _todos_from(tool_input):
-  """[{label, status}] from a TodoWrite input; None when it is not one."""
-  items = tool_input.get("todos") if isinstance(tool_input, dict) else None
-  if not isinstance(items, list):
-    return None
-  out = []
-  for t in items[:MAX_TODOS]:
-    if isinstance(t, dict) and t.get("status") in ("pending", "in_progress", "completed"):
-      label = _clean_text(t.get("content") or t.get("subject"), 80)
-      if label:
-        out.append({"label": label, "status": t["status"]})
-  return out
-
-
-def _task_todo(kind, task_id, subject, status=None):
-  """Fields that add or update one task in the record's todos (task tools)."""
-  def fields(rec):
-    todos = [dict(t) for t in (rec.get("todos") or []) if isinstance(t, dict)]
-    hit = next((t for t in todos if t.get("id") == task_id), None)
-    if hit is None:
-      if kind != "created" or not subject or len(todos) >= MAX_TODOS:
-        return {}
-      hit = {"id": task_id, "label": subject, "status": "pending"}
-      todos.append(hit)
-    if subject:
-      hit["label"] = subject
-    if kind == "completed":
-      hit["status"] = "completed"
-    elif status in ("pending", "in_progress", "completed"):
-      hit["status"] = status
-    return {"todos": todos}
-  return fields
-
-
 def read_title(path):
   """The last custom title, else the last ai title, from the end of a transcript; None."""
   if not isinstance(path, str) or not os.path.isabs(path):
@@ -443,12 +405,8 @@ def plan(name, p, env, ts):
   sub = _str(p.get("agent_id"))
   if name in ("PreCompact", "PostCompact", "SessionStart") and sub:
     return []  # a subagent's compaction or restart is not the parent's
-  todos = _todos_from(p.get("tool_input")) if name == "PostToolUse" and tool == "TodoWrite" else None
   if name in _TOOL_EVENTS and sub:
-    ops = _plan_subagent_tool(name, op, "sub:%s:%s" % (sub, tool), kind, sid, sub, tool, tid, fp)
-    if todos is not None:
-      ops.append({"id": sub, "meta": lambda rec: {"todos": todos}})
-    return ops
+    return _plan_subagent_tool(name, op, "sub:%s:%s" % (sub, tool), kind, sid, sub, tool, tid, fp)
   cwd = _str(p.get("cwd"))
   if name == "SessionStart":
     if bg_claude.is_spare(p.get("source"), env):
@@ -461,7 +419,8 @@ def plan(name, p, env, ts):
         # a background agent or shell reporting back: the run goes on, its children stay
         return [op("prompt", transcript=path, resume_run=True,
                    adjust=_extras(_adjust_prompt, cwd, path, "missing"))]
-      ops = [op("prompt", transcript=path, adjust=_extras(_adjust_prompt, cwd, path, "missing")),
+      ops = [dict(op("prompt", transcript=path, adjust=_extras(_adjust_prompt, cwd, path, "missing")),
+                  also=_drop_task_list),
              {"id": sid, "end_children": True}]
       from . import gitinfo
       keys = gitinfo.jira_keys(p.get("prompt"))
@@ -489,15 +448,7 @@ def plan(name, p, env, ts):
     return [op("wait", kind=kind, tool=tool, tool_id=tid, adjust=_adjust_permission(tool, fp))]
   if name in ("PostToolUse", "PostToolUseFailure", "PermissionDenied"):
     ops = [op("tool_end", tool=tool, tool_id=tid, adjust=_adjust_tool_end)]
-    if todos is not None:
-      ops.append({"id": sid, "meta": lambda rec: {"todos": todos}})
-    elif name == "PostToolUse" and tool == "TaskUpdate" and isinstance(p.get("tool_input"), dict):
-      ti = p["tool_input"]
-      task_id = ti.get("taskId") or ti.get("task_id")
-      if isinstance(task_id, (str, int)) and not isinstance(task_id, bool):
-        ops.append({"id": sid, "meta": _task_todo("updated", str(task_id), _clean_text(ti.get("subject"), 80),
-                                                 ti.get("status"))})
-    elif name == "PostToolUse" and tool in AGENT_TOOLS and isinstance(p.get("tool_response"), dict):
+    if name == "PostToolUse" and tool in AGENT_TOOLS and isinstance(p.get("tool_response"), dict):
       launched = p["tool_response"]
       if launched.get("isAsync") is True and _str(launched.get("agentId")):
         ops.append({"id": sid, "meta": _bg_add(launched["agentId"])})
@@ -520,15 +471,6 @@ def plan(name, p, env, ts):
     # creates a record: that would be a stray top-level row
     aid = _str(p.get("agent_id"))
     return [op("done", agent_id=aid, adjust=_existing)] if aid and _str(p.get("agent_type")) else []
-  if name in ("TaskCreated", "TaskCompleted"):
-    task_id = p.get("task_id")
-    task_id = str(task_id) if isinstance(task_id, (str, int)) and not isinstance(task_id, bool) \
-      and str(task_id) else None
-    kind = "created" if name == "TaskCreated" else "completed"
-    subject = _clean_text(p.get("task_subject"), 80)
-    target = _str(p.get("agent_id")) or sid
-    return [{"id": sid, "meta": _task_meta(kind, task_id)},
-            {"id": target, "meta": _task_todo(kind, task_id, subject)}] if task_id else []
   if name == "CwdChanged":
     cwd = _str(p.get("new_cwd")) or _str(p.get("cwd"))
     return [{"id": sid, "meta": lambda rec: dict(_repo_meta(cwd)(rec), cwd=cwd)}] if cwd else []

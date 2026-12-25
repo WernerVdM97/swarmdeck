@@ -167,8 +167,7 @@ class SubagentToolsTest(LedgerBase):
   def test_other_events_note_nothing(self):
     self.start()
     before = self.entry()
-    for p in (self.post("t1"), doc_payload("CwdChanged", new_cwd="/x"),
-              doc_payload("TaskCreated", task_id="1")):
+    for p in (self.post("t1"), doc_payload("CwdChanged", new_cwd="/x")):
       self.fire(p)
     self.assertEqual(self.entry(), before)
 

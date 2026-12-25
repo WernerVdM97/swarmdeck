@@ -103,9 +103,9 @@ SETUP_HELP = """usage: swd setup claude [--remove]
 
 Wire swarmdeck's hooks into ~/.claude/settings.json: one entry per event, added beside your own
 hooks, which stay untouched. The old file is copied to settings.json.swarmdeck-<timestamp>.bak
-first. Running it again changes nothing. --remove takes swarmdeck's entries out again and nothing
-else. It refuses while the swarmdeck plugin is enabled, because the two would both fire
-(--remove still works then). Exit 1 when it cannot read or write the file.
+first. Running it again only takes out entries it no longer needs. --remove takes swarmdeck's
+entries out again and nothing else. It refuses while the swarmdeck plugin is enabled, because the
+two would both fire (--remove still works then). Exit 1 when it cannot read or write the file.
 """
 
 ALERT_HELP = """usage: swd alert --test [waiting|done|error] [--soft]

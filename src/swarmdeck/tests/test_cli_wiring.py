@@ -569,7 +569,7 @@ class DoctorTest(DoctorBase):
     self.with_hooks(EVENTS + ["Interrupt"], cmd=cmd)
     code, out, _ = self.doctor()
     self.assertEqual(code, 0, out)
-    self.assertIn("18 events", self.line(out, "hooks"))
+    self.assertIn("16 events", self.line(out, "hooks"))
     self.assertIn("Interrupt present", self.line(out, "hooks"))
 
   def test_the_staged_quoted_commands_count(self):
@@ -577,7 +577,7 @@ class DoctorTest(DoctorBase):
     self.with_hooks(EVENTS + ["Interrupt"], cmd=STAGED)
     code, out, _ = self.doctor()
     self.assertEqual(code, 0, out)
-    self.assertIn("18 events", self.line(out, "hooks"))
+    self.assertIn("16 events", self.line(out, "hooks"))
 
   def test_single_quoted_and_unquoted_forms_count_but_lookalikes_do_not(self):
     self.make_all_ok()
