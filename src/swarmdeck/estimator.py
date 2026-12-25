@@ -1,6 +1,6 @@
 """Progress estimator: a cheap model's opinion of how far an agent has got (spec R5).
 
-A hook asks `maybe_spawn` after each event; when a plan or a grade is due it starts
+A hook, or `swd emit`, asks `maybe_spawn` after each event; when a plan or a grade is due it starts
 `swd estimate <id> <purpose>` detached, which runs `run`. One model call is made per
 checkpoint: the goal, the milestones and a digest of recent events go in, `{pct,
 milestones_done, next, confidence}` comes out. A plan also returns `milestones` (the steps
@@ -15,12 +15,12 @@ est_conf. Internal bookkeeping lives in `est`: {run, ticks, goal, try, fails, fa
 final}. The transcript path is read from the record's `transcript` key.
 
 Due rules (see `due`): setting on, under the daily cap, nothing in flight; an interactive,
-top-level Claude agent that is running or waiting. A plan once per run, after PLAN_AFTER
+top-level agent, Claude's or pi's, that is running or waiting. A plan once per run, after PLAN_AFTER
 seconds (a one-line prompt may be over by then); a grade every `estimator_ticks` tool calls
 or `estimator_minutes` minutes, never within MIN_GAP seconds of the last try. Three failed
 calls in a run stop the estimator for that run. Nothing at all for idle, gone, headless or
 sub-agent records. A done record with a plan gets one last grade (`due_final`, asked for by
-the Stop hook with `maybe_spawn(id, purpose="final")`, or run straight after a call that
+the Stop hook or a stored `done` with `maybe_spawn(id, purpose="final")`, or run straight after a call that
 was still in flight when the run stopped); a result only ever lands on an active record of
 the run it was asked for (the final one on a done record of that run) and never
 resurrects a tombstone.
@@ -34,13 +34,17 @@ charged COST_FLOOR, and a charge the ledger would not take goes to a per-day sid
 The digest holds the goal, recent assistant notes and tool names, never a tool
 result, a tool input or a path. The model call is the seam `call_model`; SWD_ESTIMATOR_CMD
 (a path) replaces `claude -p` with a fake that gets the purpose as its argument and the
-prompt on stdin, and prints the same JSON.
+prompt on stdin, and prints the same JSON. It replaces `pi -p` too, and prints that JSON then.
+
+Everything here is for a Claude session. What a pi session does differently (reading its log,
+the model call) is in estimator_pi.py, loaded only for one; the cap is shared.
 """
 import fcntl
 import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -126,6 +130,10 @@ class CallError(Exception):
     self.usage = usage or {}
     self.usd = usd
     self.ms = ms
+
+
+class NoModel(CallError):
+  """No call was made: the setting names no usable model."""
 
 
 # ---------- settings and status ----------
@@ -344,14 +352,22 @@ def _est(rec):
   return e if isinstance(e, dict) else {}
 
 
+def _other(source):
+  """The module that reads and calls for a harness other than Claude's; None for Claude's."""
+  if source == "pi":
+    from . import estimator_pi
+    return estimator_pi
+  return None
+
+
 def _eligible(rec, s, states):
-  """The run key of a top-level interactive Claude record in `states` that has a transcript,
-  else None."""
+  """The run key of a top-level interactive record in `states` that has a transcript of a kind
+  we can read, else None. One without a source is Claude's."""
   if not s.get_bool("estimator") or not state.valid_record(rec):
     return None
   if rec["state"] not in states or rec.get("parent") or rec.get("headless") or not rec.get("pane"):
     return None
-  if rec.get("source") not in (None, "claude"):
+  if rec.get("source") not in (None, "claude", "pi"):
     return None
   path = rec.get("transcript")
   if not isinstance(path, str) or not path:
@@ -448,11 +464,11 @@ def _epoch(stamp):
     return None
 
 
-def _chunk(path, tail):
-  """Complete lines from the head or the tail of the file."""
+def _chunk(path, tail, size=None):
+  """Complete lines from the head or the tail of the file, `size` bytes of it when given."""
   with open(path, "rb") as f:
+    n = size or (TAIL_BYTES if tail else HEAD_BYTES)
     size = os.fstat(f.fileno()).st_size
-    n = TAIL_BYTES if tail else HEAD_BYTES
     start = max(0, size - n) if tail else 0
     f.seek(start)
     data = f.read(n)
@@ -525,16 +541,19 @@ def goal_of(lines):
   return "\n".join(out)[:MAX_GOAL_TEXT]
 
 
-def scan(path, since=None):
+def scan(path, since=None, source=None):
   """{goal, notes, tools} from the end of a transcript, None when unreadable or empty.
   Only assistant text and tool names are kept: never a tool input or result. With
   `since`, assistant lines stamped before it are left out."""
   if not isinstance(path, str) or not os.path.isabs(path) or not os.path.isfile(path):
     return None
+  other = _other(source)
   try:
-    tail = _chunk(path, True)
+    tail = other.lines(path) if other else _chunk(path, True)
     goal = goal_of(tail)
-    if not goal:
+    if not goal and other:
+      goal = other.goal(path)
+    elif not goal:
       head = _chunk(path, False)
       first = next((i for i, o in enumerate(head) if _prompt(o)), None)
       goal = goal_of(head[:first + 1]) if first is not None else None
@@ -577,7 +596,7 @@ def build(rec, purpose):
   est = _est(rec)
   graded = purpose in ("grade", "final")
   since = _num(rec.get("est_at")) if graded else None
-  got = scan(rec.get("transcript"), since)
+  got = scan(rec.get("transcript"), since, rec.get("source"))
   if got is None:
     return None
   goal = got["goal"]
@@ -587,8 +606,9 @@ def build(rec, purpose):
     return None
   goal = goal[:MAX_GOAL_TEXT]
   out = [goal if goal.startswith("Goal") else "Goal: " + _clean(goal, MAX_GOAL)]
-  if purpose == "plan" and isinstance(rec.get("title"), str) and rec["title"]:
-    out.append("Session title: " + _clean(rec["title"], MAX_LABEL))
+  title = rec.get("title") or (rec.get("label") if _other(rec.get("source")) else None)
+  if purpose == "plan" and isinstance(title, str) and title:
+    out.append("Session title: " + _clean(title, MAX_LABEL))
   if graded:
     ms = plan_steps(rec.get("milestones"))
     if ms:
@@ -788,21 +808,57 @@ def _kill_group(p):
       pass
 
 
-def call_model(prompt, purpose, settings=None):
+def _reply(stdout, code=0):
+  """(text, usage, usd) from the JSON a `claude -p` call printed, None when it is none. text is
+  None for a call that failed, usd when it did not say what it cost."""
+  try:
+    out = json.loads(stdout)
+  except (ValueError, RecursionError, TypeError):
+    return None
+  if not isinstance(out, dict):
+    return None
+  usd = out.get("total_cost_usd")
+  text = out.get("result")
+  return (text if isinstance(text, str) and not out.get("is_error") else None, _usage(out),
+          float(usd) if state.finite_number(usd) and usd >= 0 else None)
+
+
+def call_model(prompt, purpose, settings=None, source=None):
   """(text, usage, usd, ms). usage: tokens_in, tokens_out, cache_read, cache_write, model.
   usd is None when the call did not say what it cost (a timeout is booked at MAX_BUDGET, what
   the call could have cost at most). Raises CallError, carrying the cost
   when it is known. The model runs as a process-group leader, so a timeout takes its
   children with it."""
   s = _settings(settings)
-  env = dict(os.environ, SWD_ESTIMATOR="1", CLAUDE_CODE_MAX_OUTPUT_TOKENS=MAX_OUTPUT_TOKENS)
+  other = _other(source)
+  model = other.model_of(s) if other else _model(s)
+  if not model:
+    raise NoModel("no usable name in %s" % other.SETTING, usd=0.0)
+  env = dict(os.environ, SWD_ESTIMATOR="1",
+             **(other.ENV if other else {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": MAX_OUTPUT_TOKENS}))
   for k in ("TMUX", "TMUX_PANE"):
     env.pop(k, None)
   fake = os.environ.get("SWD_ESTIMATOR_CMD")
   if fake:
     argv, stdin, data = [fake, purpose], subprocess.PIPE, prompt
+  elif other:
+    argv, stdin, data = other.argv(prompt, purpose, model), subprocess.DEVNULL, None
   else:
-    argv, stdin, data = claude_argv(prompt, purpose, _model(s)), subprocess.DEVNULL, None
+    argv, stdin, data = claude_argv(prompt, purpose, model), subprocess.DEVNULL, None
+  if not other:
+    return _call(argv, stdin, data, env, _workdir(), _reply)
+  try:
+    cwd = other.workdir()
+  except OSError as e:
+    raise CallError("no folder to run the model in: %s" % type(e).__name__, usd=0.0)
+  try:
+    return _call(argv, stdin, data, env, cwd, _reply if fake else other.reply)
+  finally:
+    shutil.rmtree(cwd, True)
+
+
+def _call(argv, stdin, data, env, cwd, reply):
+  """Run the command of call_model and read what it printed with `reply`."""
   t0 = time.time()
 
   def took():
@@ -810,7 +866,7 @@ def call_model(prompt, purpose, settings=None):
 
   try:
     p = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         env=env, cwd=_workdir(), encoding="utf-8", errors="replace",
+                         env=env, cwd=cwd, encoding="utf-8", errors="replace",
                          start_new_session=True)
   except (OSError, ValueError) as e:
     raise CallError("cannot run the model: %s" % type(e).__name__, usd=0.0, ms=took())
@@ -827,18 +883,13 @@ def call_model(prompt, purpose, settings=None):
     _kill_group(p)
     raise
   ms = took()
-  try:
-    out = json.loads(stdout)
-  except (ValueError, RecursionError, TypeError):
-    out = None
-  if not isinstance(out, dict):
+  got = reply(stdout, p.returncode)
+  if got is None:
     raise CallError("exit %s, no JSON result" % p.returncode, ms=ms)
-  usage = _usage(out)
-  usd = out.get("total_cost_usd")
-  usd = float(usd) if state.finite_number(usd) and usd >= 0 else None
-  if p.returncode != 0 or out.get("is_error") or not isinstance(out.get("result"), str):
+  text, usage, usd = got
+  if p.returncode != 0 or text is None:
     raise CallError("model call failed (exit %s)" % p.returncode, usage, usd, ms)
-  return out["result"], usage, usd, ms
+  return text, usage, usd, ms
 
 
 # ---------- run ----------
@@ -973,7 +1024,7 @@ def _try_only(agent_id, run_key, purpose, now):
 
 
 def _checkpoint(agent_id, rec, want, now, s):
-  run_key = rec["run_since"]
+  run_key, source = rec["run_since"], rec.get("source")
   try:
     built = build(rec, want)
   except Exception:
@@ -982,16 +1033,17 @@ def _checkpoint(agent_id, rec, want, now, s):
     _try_only(agent_id, run_key, want, now)
     return "skipped"
   prompt, goal = built
-  usage, usd, ms, parsed = {}, None, None, None
+  usage, usd, ms, parsed, called = {}, None, None, None, True
   try:
-    text, usage, usd, ms = call_model(prompt, want, s)
+    text, usage, usd, ms = call_model(prompt, want, s, source)
     parsed = parse_reply(text, want, len(plan_steps(rec.get("milestones"))))
   except CallError as e:
-    usage, usd, ms = e.usage, e.usd, e.ms
+    usage, usd, ms, called = e.usage, e.usd, e.ms, not isinstance(e, NoModel)
   except Exception:
     pass
-  charge = COST_FLOOR if usd is None else usd
-  _book(agent_id, want, usage, charge, ms, parsed is not None, now, s)
+  if called:
+    charge = COST_FLOOR if usd is None else usd
+    _book(agent_id, want, usage, charge, ms, parsed is not None, now, s, source)
   try:
     ok = _apply(agent_id, run_key, want, parsed, goal, _num(rec.get("ticks")) or 0, now)
   except Exception:
@@ -1002,23 +1054,25 @@ def _checkpoint(agent_id, rec, want, now, s):
   return "ok" if parsed is not None else "failed"
 
 
-def _book(agent_id, purpose, usage, usd, ms, ok, now, s):
+def _book(agent_id, purpose, usage, usd, ms, ok, now, s, source=None):
   """Put a call's cost in the ledger (one retry); what it will not take goes to the sidecar."""
+  other = _other(source)
+  model = usage.get("model") or (other.model_name(other.model_of(s) or "") if other else _model(s))
   for _ in range(2):
     try:
       if ledger.note_estimate(
-          model=usage.get("model") or _model(s), tokens_in=usage.get("tokens_in"),
+          model=model, tokens_in=usage.get("tokens_in"),
           tokens_out=usage.get("tokens_out"), cache_read=usage.get("cache_read"),
           cache_write=usage.get("cache_write"), usd=usd,
           purpose="grade" if purpose == "final" else purpose, agent=agent_id, ok=ok,
-          latency_ms=ms, source="claude", now=now):
+          latency_ms=ms, source=source if other else "claude", now=now):
         return
     except Exception:
       pass
   _unbooked_add(usd, now)
 
 
-# ---------- spawning (from a hook) ----------
+# ---------- spawning (from a hook or swd emit) ----------
 
 def _swd():
   """The launcher beside src/ in a checkout or tarball; `swd` from PATH after a pip install."""
@@ -1026,7 +1080,6 @@ def _swd():
   launcher = os.path.join(os.path.dirname(os.path.dirname(here)), "bin", "swd")
   if os.path.isfile(launcher):
     return launcher
-  import shutil
   return shutil.which("swd") or launcher
 
 
@@ -1041,9 +1094,9 @@ def spawn(agent_id, purpose):
 
 
 def maybe_spawn(agent_id, now=None, settings=None, purpose=None):
-  """For a hook: spawn the estimator when a checkpoint is due. Costs one settings read when
-  the estimator is off. Call it after every event of a top-level Claude agent (plan and grade
-  checkpoints) and, from the Stop hook, with purpose="final". At most one child per
+  """For a hook or `swd emit`: spawn the estimator when a checkpoint is due. Costs one settings
+  read when the estimator is off. Call it after every event of a top-level agent (plan and grade
+  checkpoints) and, when its run is done, with purpose="final". At most one child per
   SPAWN_TTL seconds per agent. Returns the purpose spawned, else None."""
   if os.environ.get("SWD_ESTIMATOR"):
     return None

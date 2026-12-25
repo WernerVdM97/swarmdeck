@@ -67,7 +67,7 @@ exits 0, so a statusline script can run it in the background. It never creates a
 ESTIMATE_HELP = """usage: swd estimate ID [plan|grade|final]
 
 One progress-estimator checkpoint for an agent: asks the model, stores the result on the
-agent's record and refreshes tmux. Run by the hooks as a detached child, never by hand in
+agent's record and refreshes tmux. Run by the hooks and swd emit as a detached child, never by hand in
 normal use. Prints nothing and exits 0 whatever happens (nothing due, over the daily cap,
 a failed model call); 2 only for a malformed command line.
 """
@@ -623,6 +623,11 @@ def _rule_model(v):
   return v.strip() if re.match(r"[A-Za-z0-9][A-Za-z0-9._:/+-]*\Z", v.strip(), re.ASCII) else None
 
 
+def _rule_model_pi(v):
+  from .estimator import MODEL_OK  # one that it does not take would fail every call
+  return v.strip() if MODEL_OK.match(v.strip()) else None
+
+
 def _rule_palette(v):
   return v.strip() if "\n" not in v and "\r" not in v else None
 
@@ -650,6 +655,7 @@ _SETTING_RULES = {
   "alert_osc": ("9, 777 or both", _rule_osc),
   "estimator_cap": ("a USD amount per day, 0 or more, like 0.05", _rule_float),
   "estimator_model": ("a model alias such as haiku", _rule_model),
+  "estimator_model_pi": ("a pi model such as openrouter/deepseek/deepseek-v4.1-flash", _rule_model_pi),
   "estimator_ticks": ("a whole number of tool calls, 1 or more", _rule_int(1)),
   "estimator_minutes": ("a whole number of minutes, 1 or more", _rule_int(1)),
   "palette": ("a path to a palette file, empty for the built-in one", _rule_palette),

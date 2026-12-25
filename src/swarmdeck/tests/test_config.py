@@ -353,6 +353,7 @@ class EstimatorDefaultsTest(unittest.TestCase):
     self.assertEqual(d["estimator"], "0")
     self.assertEqual(d["estimator_cap"], "0.05")
     self.assertEqual(d["estimator_model"], "haiku")
+    self.assertEqual(d["estimator_model_pi"], "openrouter/deepseek/deepseek-v4.1-flash")
     self.assertEqual(d["estimator_ticks"], "5")
     self.assertEqual(d["estimator_minutes"], "2")
     s = config.Settings()

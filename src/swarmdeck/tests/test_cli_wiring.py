@@ -220,7 +220,9 @@ class ConfigTest(Base):
            ("alert_max_age", "1e3"), ("estimator_ticks", "0"), ("estimator_minutes", "0"),
            ("estimator_cap", "nan"), ("estimator_cap", "inf"), ("estimator_cap", "-1"),
            ("estimator_cap", "abc"), ("alert_osc", "10"), ("alert_osc", ""),
-           ("estimator_model", "--evil"), ("estimator_model", "a b"), ("estimator_model", "")]
+           ("estimator_model", "--evil"), ("estimator_model", "a b"), ("estimator_model", ""),
+           ("estimator_model_pi", "--evil"), ("estimator_model_pi", ""), ("estimator_model_pi", "a/b+c"),
+           ("estimator_model_pi", "a" * 65)]
     for key, val in bad:
       code, out, err = self.main("config", "set", key, val)
       self.assertEqual((code, out), (2, ""), (key, val))
@@ -232,7 +234,8 @@ class ConfigTest(Base):
   def test_good_values_of_each_kind(self):
     for key, val in (("alert_osc", "777"), ("alert_osc", "both"), ("alert_osc", "9"),
                      ("estimator_cap", "0.10"), ("estimator_cap", "0"), ("estimator_ticks", "30"),
-                     ("estimator_model", "claude-haiku-4.5"), ("alert_done_min", "0")):
+                     ("estimator_model", "claude-haiku-4.5"),
+                     ("estimator_model_pi", "openrouter/deepseek/deepseek-v4.1-flash"), ("alert_done_min", "0")):
       self.assertEqual(self.main("config", "set", key, val)[0], 0, (key, val))
       self.assertEqual(self.main("config", "get", key)[1], val + "\n")
 

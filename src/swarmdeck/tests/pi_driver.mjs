@@ -35,6 +35,7 @@ function context(c) {
     sessionManager: {
       getSessionId: () => c.sessionId,
       getSessionName: () => c.name,
+      getSessionFile: () => c.sessionFile,
       // the recorded entries of the session, the last one being the leaf unless `leaf` says so
       getEntries: () => [...(c.entries ?? [])],
       getLeafId: () => (c.leaf !== undefined ? c.leaf : c.entries?.at(-1)?.id ?? null),

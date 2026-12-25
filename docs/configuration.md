@@ -20,7 +20,8 @@ Edit the file, run `swd config set KEY VALUE` (values are checked), or toggle `e
 | `alert_max_age` | `120` | seconds after which a late transition no longer alerts |
 | `estimator` | `0` | progress estimator on; off costs no tokens |
 | `estimator_cap` | `0.05` | hard spend cap per local day, USD; past it the estimator pauses |
-| `estimator_model` | `haiku` | model alias handed to `claude -p --model` |
+| `estimator_model` | `haiku` | for Claude sessions: model alias handed to `claude -p --model` |
+| `estimator_model_pi` | `openrouter/deepseek/deepseek-v4.1-flash` | for pi sessions: model handed to `pi -p --model`; its provider gets [text of the session](estimator.md#what-it-sends) |
 | `estimator_ticks` | `5` | tool calls between grades |
 | `estimator_minutes` | `2` | minutes between grades while running |
 | `palette` | empty | path to a palette file; empty uses the current huemax theme, else the built-in Catppuccin Mocha |

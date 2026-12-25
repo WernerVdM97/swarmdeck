@@ -16,7 +16,7 @@
 | `swd alert --test [waiting\|done\|error] [--soft]` | fire a test alert at the current pane |
 | `swd stats [--days N]` | spend and usage from the ledger |
 | `swd config get KEY \| set KEY VALUE \| list` | read or change settings, see [configuration.md](configuration.md) |
-| `swd estimate ID [plan\|grade\|final]` | one estimator checkpoint; run by the hooks, not by hand |
+| `swd estimate ID [plan\|grade\|final]` | one estimator checkpoint; run by the hooks and `swd emit`, not by hand |
 | `swd prtitle ID` | the PR title's Jira keys onto the record; started by the statusline feed, not by hand |
 | `swd integration onebar` | prints swarmdeck's tile for tmux-onebar, see [tmux.md](tmux.md) |
 | `swd integration nocap` | prints swarmdeck's segment for the nocap statusline, see [tmux.md](tmux.md) |

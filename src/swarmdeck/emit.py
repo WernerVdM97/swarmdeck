@@ -3,6 +3,8 @@
 Exit codes: 0 done (including stale or ignored events), 1 internal failure,
 2 invalid input. Never raises: an adapter must not break an agent session.
 
+After a tool and a `done` the progress estimator is asked whether a checkpoint is due.
+
 For a session that sends its running totals or model, those and its runs, tools and active time
 also go to the usage ledger.
 """
@@ -23,11 +25,12 @@ EVENTS = frozenset(["spawn", "prompt", "tool_start", "tool_end", "compact", "com
 _FLAGS = {
   "id": str, "event": str, "ts": float, "pane": str, "pid": int, "window": str,
   "cwd": str, "parent": str, "headless": bool, "tool": str, "kind": str,
-  "label": str, "source": str, "tool_id": str, "bg": str, "again": bool,
+  "label": str, "source": str, "tool_id": str, "bg": str, "again": bool, "transcript": str,
   "progress": "num", "estimate": "num", "context": "num", "model": str,
   "usd": "num", "tokens_in": "num", "tokens_out": "num", "cache_read": "num", "cache_write": "num",
 }
-_STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id", "bg")
+_STR_FIELDS = ("pane", "window", "parent", "cwd", "label", "source", "tool", "kind", "tool_id", "bg",
+               "transcript")
 _ALIASES = {"tool-id": "tool_id"}
 MAX_PID = 2 ** 31 - 1
 MAX_COUNT = 10 ** 12
@@ -447,6 +450,23 @@ def book(ev, totals, ran):
     pass
 
 
+def estimate(ev, changed, box):
+  """Ask the progress estimator whether a checkpoint is due: after a tool, and for a final grade
+  once a `done` is stored. It decides by the record, but one that does not say its harness is
+  not asked about. With the estimator off this is one settings read, and the module is not
+  imported. Never raises."""
+  try:
+    final = ev["event"] == "done" and changed
+    if ev["event"] != "tool_end" and not final:
+      return
+    if not _settings(box).get_bool("estimator") or not (store.load(ev["id"]) or {}).get("source"):
+      return
+    from . import estimator
+    estimator.maybe_spawn(ev["id"], purpose="final" if final else None)
+  except Exception:
+    pass
+
+
 def apply(ev, box=None, ran=None):
   """Apply a validated event under the agent's lock. Returns the status, or None if the
   record did not change. `box` collects alerts that fell due (see stage_alert). `ran` collects
@@ -501,4 +521,5 @@ def run(argv, stdin=None, publish=None):
   if changed:
     safe_publish(publish=publish)
   book(ev, totals, ran)
+  estimate(ev, changed, box)
   return 0

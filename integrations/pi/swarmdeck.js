@@ -1,5 +1,6 @@
 // swarmdeck adapter for pi: session and tool events become `swd emit` calls (see CONVENTIONS.md).
-// No content is sent, only counters and model names, and nothing here may fail or slow pi.
+// No content is sent, only counters, model names and the session file's path, and nothing here may
+// fail or slow pi.
 import { spawn } from "node:child_process";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +15,8 @@ const END_MS = 2000;
 const MARK = "swarmdeck";
 // The events that always carry the totals; tool_end does when they changed
 const WITH_TOTALS = new Set(["spawn", "prompt", "done", "error", "interrupt", "end"]);
+// The events that name the session file, for swd's estimator
+const WITH_FILE = new Set(["spawn", "prompt"]);
 const KINDS = { confirm: "permission", select: "question", input: "input", editor: "input", custom: "question" };
 
 function alive(pid) {
@@ -286,8 +289,15 @@ export default function swarmdeck(pi) {
   function emit(ctx, event, extra) {
     if (!out) return;
     const label = ctx.sessionManager.getSessionName();
+    const transcript = WITH_FILE.has(event) ? ctx.sessionManager.getSessionFile() : undefined;
     out.push({
-      ...base, event, ts: Date.now() / 1000, ...(label ? { label } : {}), ...totals(ctx, event), ...extra,
+      ...base,
+      event,
+      ts: Date.now() / 1000,
+      ...(label ? { label } : {}),
+      ...(transcript ? { transcript } : {}),
+      ...totals(ctx, event),
+      ...extra,
     });
   }
 

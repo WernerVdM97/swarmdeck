@@ -48,6 +48,7 @@ Flags and JSON keys are the same. With a lone `-` swd reads one JSON object from
 | `tool`, `tool_id` (`--tool-id`) | string | the tool name and a unique id per call; `tool_end` and `wait` match on the id |
 | `kind` | string | for `wait`: `permission`, `question` or `input` |
 | `label` | string | a short title for the agent or subagent |
+| `transcript` | string | the absolute path of the session's own log file; only the estimator reads it, and only for a harness it knows |
 | `progress` | number or text | for example `2/5` |
 | `estimate` | number | estimated completion, in percent |
 | `context` | number | context window use, in percent |
@@ -81,7 +82,7 @@ A bad value (negative, not a number, absurdly large) is dropped and the event st
 5. Pick one stable `id` per agent and use it for every event. Use the harness's session id. A subagent gets its own `id` and `parent` set to the parent's; when the harness gives it none, derive one from the parent id and the subagent's own. Never use the working directory or the process id as the `id`: both repeat.
 6. Find the pane from `$TMUX_PANE`. A run with no pane, or one that inherits the pane of the process that started it without being interactive (Claude's `claude -p` does), should send `--headless` and no pane.
 7. Send the agent's own pid. A hook or extension often runs in a short-lived shell: find the agent's pid (an environment variable the harness sets, or a parent walk), because swd reaps records whose process has gone.
-8. Do not send content. No prompt, no tool input, no tool result. `label` is a short title, not a transcript.
+8. Do not send content. No prompt, no tool input, no tool result. `label` is a short title, not a transcript, and `transcript` is a path, not the text.
 9. Send `wait` when the agent needs the user, with the tool and its id so the matching `tool_end` resumes it, and `kind`. Send `done` when the run finishes and `error` when it fails. Send `interrupt` for a user interrupt when the harness reports one.
 10. One-time work belongs in `spawn`, not in every event: `cwd` and `source` are cheap, but resolving anything costly (git, a transcript) is swd's job.
 
@@ -114,7 +115,7 @@ src/swarmdeck/tests/
 
 `integrations/<harness>/` holds only the harness's own files and a README. The replay tests stay under `src/swarmdeck/tests/` so one suite command runs everything. For Claude that is the plugin in `integrations/claude/` (`hooks/hooks.json`, `.claude-plugin/plugin.json`), with `fixtures/claude/` and `test_hook_claude.py`: one JSON payload per hook event, fed to the adapter with a fake clock and a temporary state directory, then the stored record and the tmux options are asserted. pi is all in `integrations/pi/swarmdeck.js`: `test_hook_pi.py` runs it under node (skipped without node) with recorded payloads from `fixtures/pi/`. Do the same for a new harness: record real payloads once, strip anything personal, and replay them in tests that run without the harness installed.
 
-Adapters live in this repository so one change can update the event API and every adapter together. The event core (`emit.py`, `state.py`, `store.py`) never knows a harness: no names, versions or fixtures. Harness-specific code lives in modules named for the harness (`hook_claude.py`, `setup_claude.py`, `bg_claude.py`, `folders_claude.py`, `harness_claude.py`, `folders_pi.py`, `harness_pi.py`) or is gated on `source` (the Claude statusline feed in `statusfeed.py`, the `claude -p` estimator calls in `estimator.py`, the wiring in `cli.py`).
+Adapters live in this repository so one change can update the event API and every adapter together. The event core (`emit.py`, `state.py`, `store.py`) never knows a harness: no names, versions or fixtures. Harness-specific code lives in modules named for the harness (`hook_claude.py`, `setup_claude.py`, `bg_claude.py`, `folders_claude.py`, `harness_claude.py`, `folders_pi.py`, `harness_pi.py`, `estimator_pi.py`) or is gated on `source` (the Claude statusline feed in `statusfeed.py`, the `claude -p` estimator calls in `estimator.py`, the wiring in `cli.py`).
 
 ## Compatibility
 

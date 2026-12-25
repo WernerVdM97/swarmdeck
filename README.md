@@ -119,7 +119,7 @@ In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kb
 </p>
 
 > [!NOTE]
-> The plan steps and percentages come from the [progress estimator](docs/estimator.md). It is off by default, because it makes small Haiku calls, and has a hard daily cap of USD 0.05. Limits, cache and spend need the [statusline feed](docs/claude.md#statusline), which nocap sets up for you.
+> The plan steps and percentages come from the [progress estimator](docs/estimator.md). It is off by default, because it makes small model calls (Haiku for Claude sessions, DeepSeek Flash through OpenRouter for pi ones), and has a hard daily cap of USD 0.05. Limits, cache and spend need the [statusline feed](docs/claude.md#statusline), which nocap sets up for you.
 
 ## Works with
 

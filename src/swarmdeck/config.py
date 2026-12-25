@@ -23,7 +23,9 @@ Alert keys (default in brackets):
 Estimator keys (estimator.py):
   estimator          progress estimator on (1) or off (0, the default: zero token cost)
   estimator_cap      hard spend cap in USD per local day; past it the estimator pauses (0.05)
-  estimator_model    model alias handed to `claude -p --model` (haiku)
+  estimator_model    model alias handed to `claude -p --model`, for Claude sessions (haiku)
+  estimator_model_pi model handed to `pi -p --model`, for pi sessions; its provider gets their
+                     text (openrouter/deepseek/deepseek-v4.1-flash)
   estimator_ticks    tool calls between grades (5)
   estimator_minutes  minutes between grades while running (2)
 
@@ -56,6 +58,7 @@ DEFAULTS = {
   "estimator": "0",
   "estimator_cap": "0.05",
   "estimator_model": "haiku",
+  "estimator_model_pi": "openrouter/deepseek/deepseek-v4.1-flash",
   "estimator_ticks": "5",
   "estimator_minutes": "2",
   "palette": "",

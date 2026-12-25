@@ -170,6 +170,19 @@ class MappingTest(PiBase):
     self.fire("agent_start")
     self.assertEqual(self.state(), "running")
 
+  def test_the_session_file_goes_with_spawn_and_prompt(self):
+    file = "/home/user/.pi/agent/sessions/s.jsonl"
+    self.load()
+    for name in ("session_start", "agent_start", "tool_execution_start", "tool_execution_end", "agent_settled"):
+      self.fire(name, sessionFile=file)
+    self.assertEqual([e.get("transcript") for e in self.sent()], [file, file, None, None, None])
+    self.assertEqual(self.rec()["transcript"], file)
+
+  def test_a_session_without_a_file_names_none(self):
+    self.start()
+    self.assertNotIn("transcript", self.sent()[0])
+    self.assertNotIn("transcript", self.rec())
+
   def test_context_goes_with_prompt_and_done(self):
     self.load()
     self.fire("session_start")

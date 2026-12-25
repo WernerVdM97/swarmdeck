@@ -122,7 +122,7 @@ class DueTest(Case):
     del r["pane"]
     self.assertIsNone(estimator.due(r, NOW))
     self.assertIsNone(estimator.due(rec(parent="other"), NOW))
-    self.assertIsNone(estimator.due(rec(source="pi"), NOW))
+    self.assertIsNone(estimator.due(rec(source="codex"), NOW))
 
   def test_needs_a_transcript(self):
     self.on()
@@ -597,7 +597,7 @@ class RunTest(Case):
     self.on()
     self.save(rec())
 
-    def gone(prompt, purpose, settings=None):
+    def gone(prompt, purpose, settings=None, source=None):
       store.update(SID, lambda r: {"id": SID, "state": "gone", "ts": NOW + 1})
       return ('{"pct": 5, "milestones": ["a","b","c"], "milestones_done": [], "next": "x", '
               '"confidence": 0.5}', {}, 0.001, 10)
@@ -610,7 +610,7 @@ class RunTest(Case):
 
     store.delete(SID)
 
-    def deleted(prompt, purpose, settings=None):
+    def deleted(prompt, purpose, settings=None, source=None):
       store.delete(SID)
       return ('{"pct": 5}', {}, 0.0, 1)
 
@@ -623,7 +623,7 @@ class RunTest(Case):
     self.on()
     self.save(rec())
 
-    def newrun(prompt, purpose, settings=None):
+    def newrun(prompt, purpose, settings=None, source=None):
       store.update(SID, lambda r: dict(r, run_since=NOW + 5))
       return ('{"pct": 5, "milestones": ["a","b","c"], "milestones_done": [], "next": "x", '
               '"confidence": 0.5}', {}, 0.001, 10)
@@ -643,7 +643,7 @@ class RunTest(Case):
     self.save(rec())
     seen = []
 
-    def fake(prompt, purpose, settings=None):
+    def fake(prompt, purpose, settings=None, source=None):
       seen.append((purpose, len(prompt)))
       return ('{"pct": 12, "milestones": ["a","b","c"], "milestones_done": [1], "next": "n", '
               '"confidence": 0.9}', {"tokens_in": 1}, 0.0002, 7)
@@ -1013,7 +1013,7 @@ class StaleApplyTest(Case):
   def during(self, fn, purpose="plan", **kw):
     store.save(kw.get("rec") or rec())
 
-    def call(prompt, p, settings=None):
+    def call(prompt, p, settings=None, source=None):
       store.update(SID, fn)
       return self.reply()
 
@@ -1040,7 +1040,7 @@ class StaleApplyTest(Case):
     self.on()
     store.save(rec())
 
-    def call(prompt, p, settings=None):
+    def call(prompt, p, settings=None, source=None):
       store.update(SID, lambda r: dict(r, state="done"))
       return "garbage", {}, 0.001, 10
 
@@ -1088,7 +1088,7 @@ class FinalTest(Case):
       self.assertIsNone(estimator.due_final(done(state=st), NOW), st)
     self.assertIsNone(estimator.due_final(done(headless=True), NOW))
     self.assertIsNone(estimator.due_final(done(parent="p"), NOW))
-    self.assertIsNone(estimator.due_final(done(source="pi"), NOW))
+    self.assertIsNone(estimator.due_final(done(source="codex"), NOW))
     r = done()
     del r["pane"]
     self.assertIsNone(estimator.due_final(r, NOW))
@@ -1155,7 +1155,7 @@ class FinalTest(Case):
     def run_with(fn):
       store.save(done())
 
-      def call(prompt, p, settings=None):
+      def call(prompt, p, settings=None, source=None):
         store.update(SID, fn)
         return ('{"pct": 90, "milestones_done": [1], "next": "n", "confidence": 0.9}',
                 {}, 0.001, 5)
@@ -1187,7 +1187,7 @@ class FinalTest(Case):
         r = state.apply_event(r, {"id": SID, "event": name, "ts": ts})[1]
       return r
 
-    def call(prompt, p, settings=None):
+    def call(prompt, p, settings=None, source=None):
       store.update(SID, run_b)
       return ('{"pct": 95, "milestones_done": [1], "next": "RUN A", "confidence": 0.9}',
               {}, 0.001, 5)
@@ -1203,7 +1203,7 @@ class FinalTest(Case):
     self.on()
     store.save(planned(ticks=60))
 
-    def call(prompt, p, settings=None):
+    def call(prompt, p, settings=None, source=None):
       store.update(SID, lambda r: dict(r, state="done"))
       pct = 90 if p == "grade" else 50
       return ('{"pct": %d, "milestones_done": [1], "next": "n", "confidence": 0.9}' % pct, {}, 0.001, 5)
