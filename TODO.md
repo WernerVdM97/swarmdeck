@@ -5,10 +5,16 @@ File and line references are checked against `src/swarmdeck/`. Tick items rather
 ## backlog
 
 - [ ] improve colours, especially hourglass
+- [ ] help button bottom right, explain symbols and keys
+- [ ] keys footer?
 
 ## Bugs
 
-None open.
+- [ ] A session opened from agent view does not get the tab of the pane that shows it (seen on 0.2.0, Claude 2.1.358, tmux 3.7b, macOS). The dashboard and the tile do count it
+  - to reproduce: start `claude` in a pane, press the left arrow on the empty session, open another background session from agent view. Claude stops the empty one
+  - result: the tab has no face or state at all. If the first job is still alive, the tab should stay on that one instead, so it shows the wrong session (so far only in a test)
+  - cause: Claude does not update `parkedJobId` in `sessions/<pid>.json` when the viewer opens another job, so `bg_claude.adopt` finds no viewer for it, and `_attached` only knows `claude attach <id>`. Once the first job ends, no record holds the pane
+  - for a fix: the pane title was the job's `name` (`jobs/<id>/state.json`), which could tie them when the pane's claude has a `parkedJobId` and exactly one job has that name. `settle` also has to stop trusting `view_pid` alone, as that process stays the same
 
 ## Agent lifecycle
 
@@ -21,7 +27,6 @@ None open.
 - [ ] Background sessions, what is left
   - not checked: stopping a session that a pane shows, and Enter on an exited one
   - `s`, `x` and `r` are keys only: no tap target on a phone
-  - not checked: a viewer that opens another session from agent view. The tab is expected to stay on the first one
   - not checked: `claude --bg` without a prompt, and versions before 2.1.355. Without `parkedJobId` nothing is adopted and the old tab stays frozen
   - `claude attach <name>` is not matched to its pane, only `claude attach <id>`
 
