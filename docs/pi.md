@@ -50,4 +50,4 @@ A reload of an idle session shows it as new until its next prompt.
 
 ## Not yet
 
-No `progress` tool or estimator for pi, and no list of past sessions.
+No `progress` tool or estimator for pi, and no list of past sessions. The [face picker](cli.md) does know the folders pi has run in, from the names, times and header lines of its session files, never a message. It looks in `sessions` in pi's agent folder (`PI_CODING_AGENT_DIR`, else `~/.pi/agent`) and in a session folder of your own (`PI_CODING_AGENT_SESSION_DIR`, else `sessionDir` in that agent folder's `settings.json`), as swd's environment has them. Not found there: a folder named with `--session-dir`, a relative path, or a project's own `sessionDir`. In a session folder of your own only the 500 newest sessions are read.

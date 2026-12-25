@@ -76,7 +76,7 @@ class InterfaceTest(unittest.TestCase):
     self.addCleanup(p.stop)
 
   def test_a_harness_without_an_adapter_can_do_nothing(self):
-    for r in ({"source": "pi", "bg": "x"}, {}, {"source": None}, {"source": ["claude"]}, {"source": "harness_claude"}):
+    for r in ({"source": "nobody", "bg": "x"}, {}, {"source": None}, {"source": ["claude"]}, {"source": "harness_claude"}):
       a = harness.of(r)
       self.assertIsNone(a.folders())
       self.assertEqual((a.sessions(), a.can_stop(r), a.attach(r), a.processes(), a.left([r], {}, None),
@@ -100,6 +100,8 @@ class InterfaceTest(unittest.TestCase):
       self.assertNotIn("bg_claude", src, name)
       self.assertNotIn("harness_claude", src, name)
       self.assertNotIn("folders_claude", src, name)
+      self.assertNotIn("harness_pi", src, name)
+      self.assertNotIn("folders_pi", src, name)
       if name in NEUTRAL:  # the others have help and wiring that do name one
         self.assertNotIn("claude", src.lower(), name)
 
@@ -130,7 +132,7 @@ class InterfaceTest(unittest.TestCase):
   def test_enter_opens_a_session_through_its_adapter(self):
     self.assertTrue(app.jump(bg("a"), popup=True))
     self.assertEqual(self.fake.asked, [("attach", "h-a", True)])
-    self.assertFalse(app.jump(bg("a", source="pi")))
+    self.assertFalse(app.jump(bg("a", source="nobody")))
 
 
 class TickTest(ServerBase):
@@ -143,7 +145,7 @@ class TickTest(ServerBase):
       store.save(dict(base, id="stays", pane=self.pane("w1")))
       store.save(dict(base, id="left", pane=self.pane("w2"), wandered=True))
       tmux("new-window", "-d", "-t", "t:", "-n", "more", "sleep 60")
-      store.save(dict(base, id="other", pane=self.pane("more"), source="pi"))
+      store.save(dict(base, id="other", pane=self.pane("more"), source="nobody"))
       cli._tick_work()
       self.assertEqual([r["id"] for r in store.load_all()], ["other", "stays"])
       procs = {"the": "processes"}

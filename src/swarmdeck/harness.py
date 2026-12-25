@@ -8,7 +8,7 @@ import importlib
 from collections import namedtuple
 
 # source -> the module that holds its adapter (or the adapter itself)
-ADAPTERS = {"claude": "harness_claude"}
+ADAPTERS = {"claude": "harness_claude", "pi": "harness_pi"}
 
 # A background session as its harness lists it, running or exited. id: the agent id its events
 # carry; bg: the harness's own id for it, as on a record; since: when it last did something (epoch
