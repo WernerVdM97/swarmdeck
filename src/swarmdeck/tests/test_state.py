@@ -195,7 +195,7 @@ class DetailTest(unittest.TestCase):
 
   def two_tools(self):
     _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="read", tool_id="a"))
-    _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="bash", tool_id="b"))
+    _, r = state.apply_event(r, ev("tool_start", ts=201.0, tool="bash", tool_id="b"))
     return r
 
   def test_a_stale_end_takes_its_own_call_off_the_record(self):
@@ -211,7 +211,7 @@ class DetailTest(unittest.TestCase):
 
   def test_a_stale_end_of_a_call_not_shown_keeps_the_one_shown(self):
     r = self.two_tools()
-    _, after = state.apply_event(r, ev("tool_end", ts=205.0, tool="read", tool_id="a"))
+    _, after = state.apply_event(r, ev("tool_end", ts=200.5, tool="read", tool_id="a"))
     self.assertEqual((after["tool"], after["shown_id"], list(after["tool_fps"])), ("bash", "b", ["b"]))
 
   def test_an_end_while_waiting_on_another_call_is_no_longer_in_flight(self):
@@ -234,7 +234,124 @@ class DetailTest(unittest.TestCase):
     _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="a"))
     _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="edit"))
     _, r = state.apply_event(r, ev("tool_end", ts=220.0, tool="edit", tool_id="b"))
-    self.assertNotIn("tool", r)
+    self.assertEqual(self.shown(r), (None, None, None))  # not started together
+    self.assertEqual(list(r["tool_fps"]), ["a"])
+
+  def shown(self, r):
+    return r.get("tool"), r.get("tool_since"), r.get("shown_id")
+
+  def test_when_the_last_one_ends_first_the_one_before_it_is_shown(self):
+    _, r = state.apply_event(self.two_tools(), ev("tool_start", ts=202.5, tool="edit", tool_id="c"))
+    # minutes later still: what counts is that they started together
+    for ts, tool, tid, left in ((230.0, "edit", "c", ("bash", 201.0, "b")),
+                                (640.0, "bash", "b", ("read", 200.0, "a")),
+                                (950.0, "read", "a", (None, None, None))):
+      _, r = state.apply_event(r, ev("tool_end", ts=ts, tool=tool, tool_id=tid))
+      self.assertEqual(self.shown(r), left)
+    self.assertNotIn("tool_fps", r)
+
+  def test_a_refused_call_is_not_shown_after_the_calls_of_later_messages(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="refused"))
+    for ts, tid in ((203.0, "b"), (210.0, "c")):
+      _, r = state.apply_event(r, ev("tool_start", ts=ts, tool="read", tool_id=tid))
+      for end in (ts - 0.5, ts + 1):  # also when its end is stale
+        _, after = state.apply_event(r, ev("tool_end", ts=end, tool="read", tool_id=tid))
+        self.assertEqual(self.shown(after), (None, None, None), (tid, end))
+        self.assertEqual(list(after["tool_fps"]), ["refused"])
+      r = after
+
+  def test_a_refused_call_does_not_hide_the_ones_that_started_together(self):
+    _, r = state.apply_event(None, ev("tool_start", ts=100.0, tool="edit", tool_id="refused"))
+    for ts, tool, tid in ((200.0, "read", "a"), (201.0, "bash", "b")):
+      _, r = state.apply_event(r, ev("tool_start", ts=ts, tool=tool, tool_id=tid))
+    _, r = state.apply_event(r, ev("tool_end", ts=230.0, tool="bash", tool_id="b"))
+    self.assertEqual(self.shown(r), ("read", 200.0, "a"))
+    _, r = state.apply_event(r, ev("tool_end", ts=240.0, tool="read", tool_id="a"))
+    self.assertEqual(self.shown(r), (None, None, None))
+
+  def test_a_stale_end_of_the_one_shown_shows_the_one_before_it(self):
+    r = self.two_tools()
+    status, after = state.apply_event(r, ev("tool_end", ts=200.5, tool="bash", tool_id="b"))
+    self.assertEqual((status, self.shown(after)), ("stale", ("read", 200.0, "a")))
+    self.assertEqual(after["ts"], r["ts"])
+    self.assertEqual(self.shown(r), ("bash", 201.0, "b"))  # the input is left alone
+
+  def test_a_call_stored_without_its_start_is_not_shown_again(self):
+    # an older version stored none
+    old = rec("running", ts=200.0, tool="bash", tool_since=200.0, shown_id="b",
+              tool_fps={"a": ["read", ""], "b": ["bash", ""]})
+    end = dict(tool="bash", tool_id="b")
+    for ts in (230.0, 190.0):
+      _, r = state.apply_event(old, ev("tool_end", ts=ts, **end))
+      self.assertEqual(self.shown(r), (None, None, None))
+      self.assertEqual(list(r["tool_fps"]), ["a"])
+    # the start of the one that ended is known when it was the one shown
+    old["tool_fps"] = {"c": ["edit", "", 199.0], "a": ["read", ""], "b": ["bash", ""]}
+    _, r = state.apply_event(old, ev("tool_end", ts=230.0, **end))
+    self.assertEqual(self.shown(r), ("edit", 199.0, "c"))
+    for k in ("tool", "tool_since", "shown_id"):
+      del old[k]
+    _, r = state.apply_event(old, ev("tool_end", ts=230.0, **end))
+    self.assertEqual(self.shown(r), (None, None, None))
+
+  def test_an_end_without_an_id_does_not_show_a_call_that_may_be_the_one_that_ended(self):
+    _, r = state.apply_event(self.two_tools(), ev("tool_end", ts=220.0, tool="bash"))
+    self.assertEqual(self.shown(r), ("read", 200.0, "a"))
+    _, r = state.apply_event(self.two_tools(), ev("tool_start", ts=202.0, tool="read", tool_id="c"))
+    _, r = state.apply_event(r, ev("tool_end", ts=230.0, tool="read"))
+    self.assertEqual(self.shown(r), ("bash", 201.0, "b"))
+    _, r = state.apply_event(self.two_tools(), ev("tool_end", ts=220.0))
+    self.assertEqual(self.shown(r), (None, None, None))
+
+  def test_a_wait_shows_no_call_and_its_end_the_one_still_in_flight(self):
+    _, r = state.apply_event(self.two_tools(), ev("wait", ts=220.0, tool="bash", tool_id="b"))
+    self.assertEqual(self.shown(r), (None, None, None))
+    _, still = state.apply_event(r, ev("tool_start", ts=221.0, tool="edit", tool_id="c"))
+    self.assertEqual(self.shown(still), (None, None, None))
+    _, r = state.apply_event(r, ev("tool_end", ts=230.0, tool="bash", tool_id="b"))
+    self.assertEqual(self.shown(r), ("read", 200.0, "a"))
+
+  def sub_wait(self, r, *ends):
+    """r after a subagent's wait, during which the calls in ends ended."""
+    _, r = state.apply_event(r, ev("wait", ts=300.0, wait_on="sub:1"))
+    for tool, tid in ends:
+      _, r = state.apply_event(r, ev("tool_end", ts=310.0, tool=tool, tool_id=tid))
+    return state.apply_event(r, ev("tool_end", ts=320.0, wait_on="sub:1"))[1]
+
+  def test_the_end_of_a_subagents_wait_shows_what_was_shown_before_it(self):
+    r = self.sub_wait(self.two_tools())
+    self.assertEqual((r["tool"], r["tool_since"]), ("bash", 201.0))
+    self.assertNotIn("held_id", r)
+    # nothing was: the call still open was refused
+    _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="refused"))
+    _, r = state.apply_event(r, ev("tool_start", ts=210.0, tool="read", tool_id="b"))
+    _, r = state.apply_event(r, ev("tool_end", ts=211.0, tool="read", tool_id="b"))
+    self.assertEqual(self.shown(self.sub_wait(r)), (None, None, None))
+
+  def test_a_call_that_ends_during_a_subagents_wait_is_not_shown_after_it(self):
+    r = self.sub_wait(self.two_tools(), ("bash", "b"))
+    self.assertEqual((r["tool"], r["tool_since"]), ("read", 200.0))
+    r = self.sub_wait(self.two_tools(), ("read", "a"))
+    self.assertEqual((r["tool"], r["tool_since"]), ("bash", 201.0))
+    r = self.sub_wait(self.two_tools(), ("bash", "b"), ("read", "a"))
+    self.assertEqual(self.shown(r), (None, None, None))
+    self.assertEqual(state.derive_quiet(r, now=100000.0)["state"], "quiet")
+    # shown again after a dialog of its own, so with another time than its start
+    _, r = state.apply_event(self.two_tools(), ev("tool_start", ts=220.0, tool="bash", tool_id="b", again=True))
+    self.assertEqual(self.shown(self.sub_wait(r, ("bash", "b"), ("read", "a"))), (None, None, None))
+
+  def test_a_call_shown_after_a_subagents_wait_goes_when_its_end_is_stale(self):
+    r = self.sub_wait(self.two_tools())
+    for ts in (319.0, 330.0):
+      _, after = state.apply_event(r, ev("tool_end", ts=ts, tool="bash", tool_id="b"))
+      self.assertEqual(self.shown(after), ("read", 200.0, "a"))
+
+  def test_a_call_shown_again_keeps_when_it_started(self):
+    r = self.two_tools()
+    _, r = state.apply_event(r, ev("tool_start", ts=220.0, tool="read", tool_id="a", again=True))
+    self.assertEqual(self.shown(r), ("read", 220.0, "a"))
+    _, r = state.apply_event(r, ev("tool_end", ts=240.0, tool="read", tool_id="a"))
+    self.assertEqual(self.shown(r), ("bash", 201.0, "b"))
 
   def test_a_tool_end_during_a_compaction_takes_it_off(self):
     _, r = state.apply_event(None, ev("tool_start", ts=200.0, tool="bash", tool_id="a"))
@@ -591,7 +708,7 @@ class QuietTest(unittest.TestCase):
     for name, tid in (("tool_start", "a"), ("tool_start", "b"), ("tool_end", "b")):
       _, r = state.apply_event(r, ev(name, tool="bash", tool_id=tid, fp="x"))
     self.assertEqual(sorted(r["tool_fps"]), ["a"])
-    self.assertNotIn("tool", r)
+    self.assertEqual((r.get("tool"), r.get("shown_id")), ("bash", "a"))
     self.assertEqual(state.derive_quiet(r, now=100000.0)["state"], "running")
     _, r = state.apply_event(r, ev("tool_end", ts=300.0, tool="bash", tool_id="a"))
     self.assertNotIn("tool_fps", r)

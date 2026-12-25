@@ -16,8 +16,12 @@ GONE_KEEP = 60
 QUIET_AFTER = 300
 # Recently ended tool ids kept per record, to drop a late tool_start (async hooks)
 MAX_ENDED = 16
-# In-flight tool fingerprints kept per record, to bind a permission request to its tool
+# In-flight tools kept per record as {id: [name, fingerprint, start]}: to bind a permission request
+# to its tool, and to show an earlier one when the last one ends first
 MAX_FPS = 32
+# Calls that started this close together are of one message. An earlier one still in flight may have
+# been refused: that sends no end, so it is not shown again
+SAME_MESSAGE = 2.0
 # A new tool starting this long after a wait began means the dialog was rejected
 MOVED_ON_AFTER = 2.0
 # A compaction older than this lost its PostCompact
@@ -60,7 +64,7 @@ _NEEDS_RECORD = frozenset(["interrupt", "seen"])
 # Owned by the state machine; an event cannot set them directly
 _RESERVED = frozenset(["id", "event", "ts", "state", "state_since", "kind",
                        "tool", "tool_since", "ticks", "wait_tool", "ended_tools", "resume",
-                       "wait_since", "held_tool", "tool_fps", "fp", "wait_on",
+                       "wait_since", "held_tool", "held_id", "tool_fps", "fp", "wait_on",
                        "run_since", "alerted", "alert_held", "milestones", "next", "est", "est_at",
                        "est_conf", "fp_last", "fp_rep", "loop", "loop_est", "loop_text",
                        "drift", "drift_text", "resume_run", "home", "face", "cold", "active_at",
@@ -137,20 +141,49 @@ def _another_call(rec, ev):
   return bool(ev.get("tool")) and ev["tool"] != rec["tool"]
 
 
+def _earlier(rec, ev):
+  """(id, tool, start) of the call in flight to show instead of the one a tool_end ended, or None:
+  the last of those that started together with it. A start that is not known never matches.
+  An end without an id leaves its call in flight, so the one shown and those of its name may be over."""
+  tid, name = ev.get("tool_id"), ev.get("tool")
+  if rec is None or not (tid or name):
+    return None
+  fps = rec.get("tool_fps") or {}
+  ended = ((fps.get(tid) or [])[2:] or [rec.get("tool_since")])[0]
+  best = None
+  for i, v in fps.items():
+    if i == tid or not tid and (i == rec.get("shown_id") or v[0] == name):
+      continue
+    if ended is None or len(v) < 3 or abs(v[2] - ended) > SAME_MESSAGE:
+      continue
+    if best is None or v[2] >= best[2]:
+      best = i, v[0] or "tool", v[2]
+  return best
+
+
 def _clear_call(rec, ev):
   """rec less what it holds of its own call, for a tool_end that does not drive the state."""
   tid = ev.get("tool_id")
   if ev["event"] != "tool_end" or not tid or rec is None:
     return rec
   fps = rec.get("tool_fps") or {}
-  shown = rec.get("shown_id") == tid
-  if tid not in fps and not shown:
+  shown, held = rec.get("shown_id") == tid, "held_tool" in rec and rec.get("held_id") == tid
+  if tid not in fps and not shown and not held:
     return rec
-  gone = ("tool_fps", "tool", "tool_since", "shown_id") if shown else ("tool_fps",)
+  gone = {"tool_fps"}
+  if shown:
+    gone.update(("tool", "tool_since", "shown_id"))
+  if held:  # it ended while a subagent waited: not to be shown again
+    gone.update(("held_tool", "held_id"))
   r = {k: v for k, v in rec.items() if k not in gone}
   left = {i: v for i, v in fps.items() if i != tid}
   if left:
     r["tool_fps"] = left
+  earlier = _earlier(rec, ev)
+  if earlier and shown:
+    r["shown_id"], r["tool"], r["tool_since"] = earlier
+  if earlier and held:
+    r["held_id"], r["held_tool"] = earlier[0], list(earlier[1:])
   return r
 
 
@@ -251,7 +284,8 @@ def apply_event(rec, ev):
   elif not (cur in _ACTIVE and (to in _ACTIVE or to == "done")):
     r.pop("run_since", None)
   held = rec.get("held_tool") if rec is not None else None
-  for k in ("kind", "tool", "tool_since", "shown_id", "wait_tool", "resume", "wait_since", "held_tool"):
+  for k in ("kind", "tool", "tool_since", "shown_id", "wait_tool", "resume", "wait_since", "held_tool",
+            "held_id"):
     r.pop(k, None)
   fps = dict(rec.get("tool_fps") or {}) if rec is not None else {}
   if name not in ("tool_start", "tool_end", "wait"):
@@ -260,7 +294,8 @@ def apply_event(rec, ev):
     fps.pop(tid, None)
   elif tid and (ev.get("fp") or name == "tool_start"):
     # also the in-flight set: a tool without a fingerprint still blocks quiet
-    fps[tid] = [ev.get("tool") or "", ev.get("fp") or ""]
+    since = (fps.get(tid) or [])[2:] or [ts]
+    fps[tid] = [ev.get("tool") or "", ev.get("fp") or ""] + since
   if moved_on:
     fps.pop(rec.get("wait_tool"), None)
   while len(fps) > MAX_FPS:
@@ -274,12 +309,19 @@ def apply_event(rec, ev):
   if name == "tool_end" and wait_on and held:
     # a subagent's wait is over: the parent's own call (the Agent tool) is still in flight
     r["tool"], r["tool_since"] = held
+    if rec.get("held_id"):
+      r["shown_id"] = rec["held_id"]
   # tools run in parallel: the end of one leaves the one shown
   if (name == "tool_end" and rec is not None and rec.get("tool") not in (None, "compacting")
       and _another_call(rec, ev)):
     for k in ("tool", "tool_since", "shown_id"):
       if k in rec:
         r[k] = rec[k]
+  # after a subagent's wait only what was held: none of the parent's own calls ended
+  if name == "tool_end" and "tool" not in r and not wait_on:
+    earlier = _earlier(rec, ev)
+    if earlier:
+      r["shown_id"], r["tool"], r["tool_since"] = earlier
   if name == "tool_start":
     r["tool"] = ev.get("tool") or "tool"
     r["tool_since"] = ts
@@ -308,6 +350,8 @@ def apply_event(rec, ev):
       r["wait_since"] = rec.get("wait_since", ts) if same else ts
     if wait_on and rec is not None and cur != "waiting" and rec.get("tool"):
       r["held_tool"] = [rec["tool"], rec.get("tool_since", ts)]
+      if rec.get("shown_id"):
+        r["held_id"] = rec["shown_id"]
   return "applied", r
 
 
