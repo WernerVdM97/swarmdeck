@@ -301,6 +301,146 @@ class ClaudeFlagTest(InstallCase):
                                          "plugin marketplace remove swarmdeck"])
 
 
+class PiFlagTest(InstallCase):
+  def setUp(self):
+    super().setUp()
+    self.log = os.path.join(self.home, "pi.log")
+    self.ext = os.path.join(self.data, "current", "integrations", "pi")
+
+  def pi_stub(self, rc=0):
+    # logs the arguments, whether the extension was there, and whatever it could read from stdin
+    self.stub("pi", 'echo "$*" >> "%s"\n[ -f "$2/package.json" ] && echo present >> "%s.files"\n'
+                    'cat >> "%s.stdin"\nexit %d\n' % (self.log, self.log, self.log, rc))
+
+  def logged(self, suffix=""):
+    try:
+      with open(self.log + suffix) as f:
+        return f.read().splitlines()
+    except OSError:
+      return []
+
+  def recorded(self):
+    with open(os.path.join(self.data, ".installer")) as f:
+      return f.read().splitlines().count("pi-extension")
+
+  def test_the_extension_is_installed_only_with_the_flag(self):
+    self.pi_stub()
+    self.install()
+    self.assertEqual(self.logged(), [])
+    code, out, err = self.install("--pi")
+    self.assertEqual(code, 0, err)
+    self.assertIn("installed the pi extension", out)
+    self.assertEqual(self.logged(), ["install " + self.ext])
+    self.assertEqual(self.logged(".files"), ["present"])
+    self.assertEqual(self.recorded(), 1)
+
+  def test_installing_twice_records_it_once(self):
+    self.pi_stub()
+    self.install("--pi")
+    self.assertEqual(self.install("--pi")[0], 0)
+    self.assertEqual(self.recorded(), 1)
+
+  def test_pi_does_not_read_the_installers_stdin(self):
+    self.pi_stub()
+    for args in (["--pi"], ["--uninstall"]):
+      subprocess.run([self.bash, INSTALL] + args, env=self.env(), input="the rest of the script\n",
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                     timeout=120)
+    self.assertEqual(len(self.logged()), 2)
+    self.assertEqual(self.logged(".stdin"), [])
+
+  def test_both_flags_together(self):
+    self.pi_stub()
+    claude = os.path.join(self.home, "claude.log")
+    self.stub("claude", 'echo "$*" >> "%s"\n' % claude)
+    self.assertEqual(self.install("--claude", "--pi")[0], 0)
+    self.assertEqual(self.logged(), ["install " + self.ext])
+    self.assertTrue(os.path.exists(claude))
+
+  def test_the_flag_without_pi_warns_and_still_installs(self):
+    code, _, err = self.install("--pi")
+    self.assertEqual(code, 1)
+    self.assertIn("pi is not on PATH", err)
+    self.assertIn('pi install "%s"' % self.ext, err)
+    self.assertTrue(os.path.islink(os.path.join(self.bin, "swd")))
+    self.assertEqual(self.recorded(), 0)
+
+  def test_a_failing_pi_install_is_reported(self):
+    self.pi_stub(rc=1)
+    code, _, err = self.install("--pi")
+    self.assertEqual(code, 1)
+    self.assertIn('pi install "%s"' % self.ext, err)
+    self.assertTrue(os.path.islink(os.path.join(self.bin, "swd")))
+    self.assertEqual(self.recorded(), 0)
+
+  def old_release(self):
+    """A tarball without the extension."""
+    old = os.path.join(self.home, "old.tar.gz")
+    with tarfile.open(_work["tar"]) as src, tarfile.open(old, "w:gz") as dst:
+      for m in src.getmembers():
+        if "/integrations/pi" not in m.name:
+          dst.addfile(m, src.extractfile(m) if m.isfile() else None)
+    return old
+
+  def test_a_release_without_the_extension_is_said_and_pi_is_not_called(self):
+    self.pi_stub()
+    code, _, err = self.install("--pi", SWARMDECK_TARBALL=self.old_release())
+    self.assertEqual(code, 1)
+    self.assertIn("has no pi extension", err)
+    self.assertEqual(self.logged(), [])
+    self.assertEqual(self.recorded(), 0)
+    self.assertTrue(os.path.islink(os.path.join(self.bin, "swd")))
+
+  def test_going_back_to_a_release_without_the_extension_warns_when_pi_still_lists_it(self):
+    self.pi_stub()
+    old = self.old_release()
+    remove = 'pi remove "%s"' % self.ext
+    self.install()
+    self.assertNotIn(remove, self.install(SWARMDECK_TARBALL=old)[2])  # pi never had it
+    self.install("--pi")
+    self.assertNotIn(remove, self.install()[2])
+    code, _, err = self.install(SWARMDECK_TARBALL=old)
+    self.assertEqual(code, 0)
+    self.assertIn("pi sessions no longer show", err)
+    self.assertIn(remove, err)
+    self.assertEqual(self.logged(), ["install " + self.ext])
+    code, _, err = self.install("--pi", SWARMDECK_TARBALL=old)
+    self.assertEqual(code, 1)
+    self.assertNotIn("no longer show", err)
+
+  def test_uninstall_removes_the_extension_only_if_the_installer_added_it(self):
+    self.pi_stub()
+    self.install()
+    self.install("--uninstall")
+    self.assertEqual(self.logged(), [])
+    self.install("--pi")
+    code, out, _ = self.install("--uninstall")
+    self.assertEqual(code, 0)
+    self.assertIn("removed the pi extension", out)
+    self.assertEqual(self.logged(), ["install " + self.ext, "remove " + self.ext])
+    # the second "present": pi was asked while the files were still there
+    self.assertEqual(self.logged(".files"), ["present", "present"])
+    self.assertFalse(os.path.exists(self.data))
+
+  def test_uninstall_without_pi_or_with_a_failing_pi_warns_and_carries_on(self):
+    for rc, said in ((None, "pi is not on PATH"), (1, "could not remove the pi extension")):
+      self.pi_stub()
+      self.assertEqual(self.install("--pi")[0], 0)
+      if rc is None:
+        os.remove(os.path.join(self.stubs, "pi"))
+      else:
+        self.pi_stub(rc)
+      code, out, err = self.install("--uninstall")
+      self.assertEqual(code, 0, said)
+      self.assertIn(said, err)
+      self.assertIn('pi remove "%s"' % self.ext, err)
+      self.assertNotIn("removed the pi extension", out)
+      self.assertFalse(os.path.exists(self.data), said)
+
+  def test_help_names_the_flag(self):
+    self.assertIn("--pi", self.install("--help")[1])
+
+
 class UninstallTest(InstallCase):
   def test_uninstall_leaves_no_files_and_not_even_its_empty_bin_folder(self):
     self.install()
@@ -358,6 +498,11 @@ class UninstallTest(InstallCase):
 @unittest.skipUnless(os.path.exists("/bin/bash") and sys.platform == "darwin", "macOS bash 3.2 only")
 class SystemBashTest(InstallTest):
   """The same suite under /bin/bash, which is 3.2 on macOS."""
+  bash = "/bin/bash"
+
+
+@unittest.skipUnless(os.path.exists("/bin/bash") and sys.platform == "darwin", "macOS bash 3.2 only")
+class SystemBashPiTest(PiFlagTest):
   bash = "/bin/bash"
 
 

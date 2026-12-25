@@ -79,7 +79,7 @@ curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.
   | bash -s -- --claude
 ```
 
-This also wires up Claude Code; drop `-s -- --claude` to skip that. For the tmux popup, add one line to `tmux.conf`:
+This also wires up Claude Code; drop `-s -- --claude` to skip that. For [pi](docs/pi.md), add `--pi` (needs a release newer than v0.2.0). For the tmux popup, add one line to `tmux.conf`:
 
 ```tmux
 run-shell ~/.local/share/swarmdeck/current/swarmdeck.tmux

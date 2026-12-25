@@ -2,7 +2,7 @@
 # swarmdeck installer. Usage:
 #   curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash -s -- --claude
-# or download it, read it, run it. Options: --ref REF, --claude, --uninstall, --help.
+# or download it, read it, run it. Options: --ref REF, --claude, --pi, --uninstall, --help.
 # No sudo: everything goes under ~/.local. Runs on macOS bash 3.2 and bash 5.
 OWNER=WernerVdM97
 REPO=swarmdeck
@@ -16,13 +16,14 @@ main() {
   local data="$HOME/.local/share/swarmdeck"
   case "${XDG_DATA_HOME:-}" in /*) data="$XDG_DATA_HOME/swarmdeck" ;; esac  # a relative one is invalid
   local bin="$HOME/.local/bin"
-  local ref="" want_claude=0 uninstall=0 rc=0
+  local ref="" want_claude=0 want_pi=0 uninstall=0 rc=0
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --ref) [ $# -ge 2 ] || die "--ref needs a branch or tag"; ref="$2"; shift 2 ;;
       --ref=*) ref="${1#--ref=}"; shift ;;
       --claude) want_claude=1; shift ;;
+      --pi) want_pi=1; shift ;;
       --uninstall) uninstall=1; shift ;;
       -h|--help) usage; return 0 ;;
       *) usage >&2; die "unknown option: $1" ;;
@@ -109,6 +110,29 @@ main() {
     fi
   fi
 
+  local ext="$data/current/integrations/pi"
+  if [ "$want_pi" = 1 ]; then
+    if [ ! -d "$ext" ]; then
+      warn "--pi given but $version has no pi extension; skipped it (try a newer release, or --ref dev)"
+      rc=1
+    elif ! command -v pi >/dev/null 2>&1; then
+      warn "--pi given but pi is not on PATH; skipped the extension, install it later with:"
+      warn "  pi install \"$ext\""
+      rc=1
+    # under curl | bash stdin is this script
+    elif pi install "$ext" </dev/null; then
+      grep -q '^pi-extension$' "$data/.installer" || echo "pi-extension" >>"$data/.installer"
+      say "installed the pi extension $ext"
+    else
+      warn "the pi extension step failed; run this yourself:"
+      warn "  pi install \"$ext\""
+      rc=1
+    fi
+  elif [ ! -d "$ext" ] && grep -q '^pi-extension$' "$data/.installer"; then
+    warn "$version has no pi extension, so pi sessions no longer show; take the entry out of pi with:"
+    warn "  pi remove \"$ext\""
+  fi
+
   case ":$PATH:" in
     *":$bin:"*) ;;
     *) warn "$bin is not on your PATH; add it to your shell profile:  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
@@ -125,10 +149,11 @@ main() {
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--ref REF] [--claude] [--uninstall]
+usage: install.sh [--ref REF] [--claude] [--pi] [--uninstall]
 
   --ref REF     install a branch or tag (default: the latest release tag)
   --claude      also install the Claude Code plugin (needs the claude command)
+  --pi          also install the pi extension (needs the pi command)
   --uninstall   remove everything this installer wrote; your settings and state stay
 
 Installs under ~/.local/share/swarmdeck and links swd and swarmdeck into ~/.local/bin.
@@ -208,6 +233,16 @@ do_uninstall() {
       say "removed the Claude Code plugin"
     else
       warn "claude is not on PATH: remove the plugin yourself with  claude plugin uninstall swarmdeck@$REPO"
+    fi
+  fi
+  if [ -f "$data/.installer" ] && grep -q '^pi-extension$' "$data/.installer"; then
+    local ext="$data/current/integrations/pi"
+    if ! command -v pi >/dev/null 2>&1; then
+      warn "pi is not on PATH: remove the extension yourself with  pi remove \"$ext\""
+    elif pi remove "$ext" </dev/null >/dev/null 2>&1; then
+      say "removed the pi extension"
+    else
+      warn "could not remove the pi extension; run  pi remove \"$ext\""
     fi
   fi
   for l in "$bin/swd" "$bin/swarmdeck"; do

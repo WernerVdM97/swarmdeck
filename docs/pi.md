@@ -4,6 +4,8 @@ The pi extension in `integrations/pi/` turns pi's events into `swd emit` calls, 
 
 ## Install
 
+`install.sh --pi` ([install.md](install.md)) does it, and `--uninstall` then removes it again. By hand:
+
 ```sh
 pi install ~/.local/share/swarmdeck/current/integrations/pi
 ```

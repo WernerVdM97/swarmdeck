@@ -22,6 +22,7 @@ The installer needs no sudo. It downloads the latest release tag to `~/.local/sh
 | --- | --- |
 | `--ref REF` | install a branch or tag instead of the latest release (`--ref dev` for the development version) |
 | `--claude` | also install the Claude Code plugin; needs the `claude` command on PATH |
+| `--pi` | also install the [pi](pi.md) extension; needs the `pi` command on PATH, and a release newer than v0.2.0 or `--ref dev` |
 | `--uninstall` | remove everything the installer wrote |
 | `--help` | usage |
 
@@ -67,6 +68,16 @@ Two ways to wire the hooks, never both (they would fire twice, and `swd doctor` 
 
 Details and the statusline feed: [claude.md](claude.md).
 
+## pi
+
+`install.sh --pi`, which may be given together with `--claude`, or by hand:
+
+```sh
+pi install ~/.local/share/swarmdeck/current/integrations/pi
+```
+
+Details: [pi.md](pi.md).
+
 ## Check
 
 ```sh
@@ -81,7 +92,7 @@ prints one line per part (launcher, hooks, statusline, tmux, palette, settings, 
 curl -fsSL https://raw.githubusercontent.com/WernerVdM97/swarmdeck/main/install.sh | bash -s -- --uninstall
 ```
 
-removes the links, the data folder and, if the installer added it, the Claude Code plugin. Your settings (`~/.config/swarmdeck`) and state (`~/.local/state/swarmdeck`) are kept; delete them yourself if you want them gone. If you used `swd setup claude`, run `swd setup claude --remove` first.
+removes the links, the data folder and, if the installer added them, the Claude Code plugin and the pi extension. Your settings (`~/.config/swarmdeck`) and state (`~/.local/state/swarmdeck`) are kept; delete them yourself if you want them gone. If you used `swd setup claude`, run `swd setup claude --remove` first.
 
 ## Upgrading from the pre-release `swd`
 
