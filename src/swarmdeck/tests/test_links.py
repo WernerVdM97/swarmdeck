@@ -81,7 +81,14 @@ class ProcessTest(unittest.TestCase):
     p = subprocess.Popen(["sleep", "30"], env=dict({"PATH": "/usr/bin:/bin"}, **env))
     self.addCleanup(p.wait)
     self.addCleanup(p.kill)
-    return wait_for(lambda: links._over_ssh(str(p.pid)) is not None, 1) and links._over_ssh(str(p.pid))
+    # for a moment after its start /proc still shows a process with its parent's environment
+    self.assertTrue(wait_for(lambda: self.cmdline(p.pid).startswith(b"sleep"), 5))
+    self.assertTrue(wait_for(lambda: links._over_ssh(str(p.pid)) is not None, 5))
+    return links._over_ssh(str(p.pid))
+
+  def cmdline(self, pid):
+    with open("/proc/%d/cmdline" % pid, "rb") as f:
+      return f.read()
 
   def test_an_ssh_login_is_seen_in_its_environment(self):
     if sys.platform == "darwin":  # it hides the environment of its own programs, such as sleep
