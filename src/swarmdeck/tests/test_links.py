@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import subprocess
 import sys
 import time
@@ -165,8 +166,15 @@ class PopupTest(LinkBase):
   def test_tmux_passes_the_hyperlink_on_to_a_terminal_that_knows_them(self):
     tmux("set", "-as", "terminal-features", ",*:hyperlinks")
     screen = self.screen()
-    self.popup(screen)
-    self.assertRegex(screen.raw(), "\x1b\\]8;[^;]*;https://example.invalid/pull/7\x1b")
+    link = "\x1b\\]8;[^;]*;https://example.invalid/pull/7\x1b"
+    for _ in range(4):  # tmux 3.5a loses a popup's links when it redraws the client, as it may after an attach
+      self.popup(screen)
+      raw = screen.raw()
+      if re.search(link, raw):
+        break
+      screen.send("q")
+      self.assertTrue(wait_for(lambda: not screen.find("Link me")), "\n".join(screen.lines()))
+    self.assertRegex(raw, link)
 
   def test_after_an_attach_over_ssh_it_copies_the_link(self):
     screen = self.screen(SSH_CONNECTION=self.SSH)

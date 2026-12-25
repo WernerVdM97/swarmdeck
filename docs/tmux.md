@@ -26,7 +26,7 @@ A click on the tile opens the dashboard, in the same popup as the dashboard key 
 
 ## Links
 
-The dashboard prints Jira keys and PRs as hyperlinks (OSC 8) and opens the one you click by itself, so clicking works in any terminal (inside tmux with `set -g mouse on`). tmux 3.4 and newer also passes the hyperlinks on to a terminal it knows to support them, for your terminal's own hover and cmd or ctrl click. If yours supports them and tmux does not know it, add this, with your outer `$TERM`:
+The dashboard prints Jira keys and PRs as hyperlinks (OSC 8) and opens the one you click by itself, so clicking works in any terminal (inside tmux with `set -g mouse on`). tmux 3.4 and newer also passes the hyperlinks on to a terminal it knows to support them, for your terminal's own hover and cmd or ctrl click (tmux 3.5a loses those of an open popup when it redraws the whole screen, 3.7b does not; swd's own click works either way). If yours supports them and tmux does not know it, add this, with your outer `$TERM`:
 
 ```tmux
 set -as terminal-features ',xterm-256color:hyperlinks'
