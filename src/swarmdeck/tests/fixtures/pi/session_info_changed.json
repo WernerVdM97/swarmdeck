@@ -1,0 +1,17 @@
+{
+  "event": {
+    "type": "session_info_changed",
+    "name": "demo"
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 8858,
+      "contextWindow": 1048576,
+      "percent": 0.8447647094726562
+    }
+  }
+}

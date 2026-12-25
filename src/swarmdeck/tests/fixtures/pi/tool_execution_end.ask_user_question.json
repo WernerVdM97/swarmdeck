@@ -1,0 +1,28 @@
+{
+  "event": {
+    "type": "tool_execution_end",
+    "toolCallId": "call_ask_1",
+    "toolName": "ask_user_question",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "SECRET-RESULT"
+        }
+      ]
+    },
+    "isError": false,
+    "durationMs": 20910
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 8815,
+      "contextWindow": 1048576,
+      "percent": 0.8406639099121094
+    }
+  }
+}

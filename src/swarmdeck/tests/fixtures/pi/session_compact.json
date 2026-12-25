@@ -1,0 +1,14 @@
+{
+  "event": {
+    "type": "session_compact",
+    "fromExtension": false,
+    "reason": "manual",
+    "willRetry": false
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001"
+  }
+}

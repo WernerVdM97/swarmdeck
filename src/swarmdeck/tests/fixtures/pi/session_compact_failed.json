@@ -1,0 +1,21 @@
+{
+  "event": {
+    "type": "session_compact_failed",
+    "reason": "manual",
+    "errorMessage": "Compaction failed: Nothing to compact (session too small)",
+    "aborted": false,
+    "willRetry": false,
+    "fromExtension": false
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 8858,
+      "contextWindow": 1048576,
+      "percent": 0.8447647094726562
+    }
+  }
+}

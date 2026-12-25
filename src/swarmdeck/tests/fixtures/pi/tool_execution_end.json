@@ -1,0 +1,28 @@
+{
+  "event": {
+    "type": "tool_execution_end",
+    "toolCallId": "call_bash_1",
+    "toolName": "bash",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "SECRET-RESULT"
+        }
+      ]
+    },
+    "isError": false,
+    "durationMs": 30005
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 8763,
+      "contextWindow": 1048576,
+      "percent": 0.8357048034667969
+    }
+  }
+}

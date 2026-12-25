@@ -1,0 +1,11 @@
+{
+  "name": "swarmdeck-pi",
+  "private": true,
+  "type": "module",
+  "description": "Shows pi sessions on the swarmdeck (swd) deck",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./swarmdeck.js"]
+  }
+}

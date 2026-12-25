@@ -34,7 +34,8 @@ None open.
   - possible later: a set per parent folder, or one glyph per worktree
   - not checked: taps from a phone
 - [ ] O5, popup fit-to-content (on hold): tmux cannot resize an open popup, so a `swd popup-size` subcommand would size it before `display-popup`
-- [ ] O6, pi adapter, on Linux: `.pi/agent/extensions/swd`, a `progress` tool, registering the extension with the pi presets, the pi estimator (DeepSeek Flash) and ledger; first the `python3 -I` glyph-width probe p7b and the full suite on bash 5 and GNU
+- [x] O6a, pi adapter, events: the extension in `integrations/pi/` ([docs/pi.md](docs/pi.md)) and the `pi` row of `swd doctor`
+- [ ] O6b, the rest of the pi adapter: a `progress` tool, the pi estimator (DeepSeek Flash), ledger and cost, `harness_pi.py`, an installer flag, registering the extension with the pi presets; the `python3 -I` glyph-width probe p7b on Linux
 - [ ] O7, pulse reports to swd: `swd emit` from the pulse task runner, guarded by `command -v swd`, shows as headless
 - [ ] Compaction details
 

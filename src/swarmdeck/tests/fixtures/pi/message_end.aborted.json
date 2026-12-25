@@ -1,0 +1,20 @@
+{
+  "event": {
+    "type": "message_end",
+    "message": {
+      "role": "assistant",
+      "stopReason": "aborted"
+    }
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 8881,
+      "contextWindow": 1048576,
+      "percent": 0.8469581604003906
+    }
+  }
+}

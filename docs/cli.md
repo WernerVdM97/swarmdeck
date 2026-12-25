@@ -73,7 +73,7 @@ Everything on the screen can be clicked: cards, glyphs, sets, the keys at the bo
 
 ## Doctor
 
-`swd doctor` reads and never writes. One line per part, each `ok`, `warn`, `missing`, `error`, `n/a` or `off` (Jira without a site), with the fix beside anything that is not ok.
+`swd doctor` reads and never writes. One line per part, each `ok`, `warn`, `missing`, `error`, `n/a` or `off` (Jira without a site, pi without the extension), with the fix beside anything that is not ok.
 
 On a terminal the status is coloured from the palette's roles: `ok` green, `warn` yellow, `missing` and `error` red, `n/a` and the `fix:` label muted. Piped output, `NO_COLOR` or `--no-colour` (`--no-color`) prints it plain, the same text without escapes.
 
@@ -82,6 +82,7 @@ On a terminal the status is coloured from the palette's roles: `ok` green, `warn
 | launcher | `swd` is on PATH |
 | hooks | swarmdeck's hooks are in `~/.claude/settings.json` or the `swarmdeck` plugin is enabled; both at once is an `error` because every event would fire twice |
 | statusline | the `statusLine` command in `~/.claude/settings.json`, or the script file it runs, calls `swd statusline`, or is nocap |
+| pi | pi's settings (`~/.pi/agent/settings.json`, or under `$PI_CODING_AGENT_DIR`) list the [pi extension](pi.md); `n/a` without pi on PATH, `off` with the install command when it is not listed |
 | tmux | the swd options and the dashboard key are on the current server; `n/a` outside tmux |
 | palette | which palette is in use, and that a configured file is readable |
 | settings | `warn` for each key in the config file that swd does not know, with its line number |

@@ -1,0 +1,17 @@
+{
+  "event": {
+    "type": "session_start",
+    "reason": "startup"
+  },
+  "ctx": {
+    "mode": "print",
+    "hasUI": false,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000002",
+    "usage": {
+      "tokens": 0,
+      "contextWindow": 1048576,
+      "percent": 0
+    }
+  }
+}

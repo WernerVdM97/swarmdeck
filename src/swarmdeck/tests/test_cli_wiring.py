@@ -445,7 +445,7 @@ class DoctorBase(Base):
 
 
 STATUS_CMD = "printf '%s\\n' \"$input\" | swd statusline"
-ROWS = ("launcher", "hooks", "statusline", "tmux", "palette", "jira", "settings", "paths")
+ROWS = ("launcher", "hooks", "statusline", "pi", "tmux", "palette", "jira", "settings", "paths")
 
 
 class DoctorTest(DoctorBase):
@@ -461,7 +461,8 @@ class DoctorTest(DoctorBase):
     code, out, err = self.doctor()
     self.assertEqual((code, err), (0, ""))
     for name in ROWS:
-      self.assertIn(" ok", self.line(out, name) + " ", name)
+      if name != "pi":  # no pi on this PATH
+        self.assertIn(" ok", self.line(out, name) + " ", name)
     self.assertNotIn("missing", out)
 
   def test_the_jira_site_and_a_quiet_note_without_one(self):
@@ -490,12 +491,44 @@ class DoctorTest(DoctorBase):
     self.assertIn("ok", self.line(out, "palette"))
     self.assertIn("ok", self.line(out, "paths"))
 
-  def test_the_report_has_no_vault_or_pi_specifics(self):
+  def test_the_report_has_no_vault_specifics(self):
     out = self.doctor()[1]
     for word in ("stow", "pipreset", "statusline-command"):
       self.assertNotIn(word, out)
     self.assertEqual([l.split()[0] for l in out.splitlines() if not l.startswith(" ")], list(ROWS))
-    self.assertNotIn("pi", [l.split()[0] for l in out.splitlines() if not l.startswith(" ")])
+
+  def fake_pi(self, settings=None, agent=(".pi", "agent")):
+    pi = os.path.join(self.bindir, "pi")
+    self.write(pi, "#!/bin/sh\n")
+    os.chmod(pi, 0o755)
+    folder = os.path.join(self.home, *agent)
+    os.makedirs(folder, exist_ok=True)
+    if settings is not None:
+      self.write(os.path.join(folder, "settings.json"), json.dumps(settings))
+    return folder
+
+  def test_the_pi_row(self):
+    self.make_all_ok()
+    self.assertRegex(self.line(self.doctor()[1], "pi"), r"^pi +n/a ")
+    adapter = os.path.join(VAULT, "integrations", "pi")
+    for settings in (None, {"packages": ["npm:pi-lens"]}, {"packages": [os.path.join(self.tmp, "gone")]},
+                     {"packages": [{"source": adapter, "extensions": []}]}):
+      self.fake_pi(settings)
+      code, out, _ = self.doctor()
+      self.assertEqual(code, 0, settings)
+      self.assertRegex(self.line(out, "pi"), r"^pi +off .*pi install .*integrations/pi", settings)
+    folder = self.fake_pi()
+    for settings in ({"packages": [adapter]}, {"packages": [{"source": adapter}]},
+                     {"packages": [os.path.relpath(adapter, os.path.realpath(folder))]},
+                     {"extensions": [os.path.join(adapter, "swarmdeck.js")]}):
+      self.fake_pi(settings)
+      self.assertRegex(self.line(self.doctor()[1], "pi"), r"^pi +ok ", settings)
+
+  def test_the_pi_row_follows_pis_own_folder_override(self):
+    self.make_all_ok()
+    folder = self.fake_pi({"packages": [os.path.join(VAULT, "integrations", "pi")]}, agent=("elsewhere",))
+    with mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": folder}):
+      self.assertRegex(self.line(self.doctor()[1], "pi"), r"^pi +ok ")
 
   def test_the_launcher_is_found_on_path_and_not_elsewhere(self):
     self.make_all_ok()

@@ -8,11 +8,12 @@ There is no daemon. Agents push events, swd stores them as files and publishes p
 
 ```
 Claude hooks -> swd hook claude EVENT --\
-other harness -> swd emit --------------+-> <state>/agents/<id>.json -> tmux options -> tabs, tile
+pi extension, others -> swd emit -------+-> <state>/agents/<id>.json -> tmux options -> tabs, tile
 statusline   -> swd statusline ---------/        |
                                                  +-> ledger/, facts.json, estimator/
 ```
 
+- The [pi extension](pi.md) sends `swd emit` events itself, one at a time and unawaited except `end`.
 - Hooks are silent and never fail: a missing, slow or failing swd prints nothing and does not stop an agent. Every hook is `async` except `SessionEnd`, which runs synchronously with a 2 s timeout so the agent's record is reaped before Claude exits.
 - Time-based work (quiet after N minutes, reaping dead panes, timers) runs in `swd tick`, called from a `#()` job in the tmux status line at most once per 10 s per server.
 - tmux hooks run `swd seen` on pane focus (a `done` turns `idle`) and `swd tick` when a pane, window or session goes away.

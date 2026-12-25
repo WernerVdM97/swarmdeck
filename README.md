@@ -66,7 +66,7 @@ Subagents under their parent, plus headless and background sessions.
 
 ### 🔌 Any harness
 
-Claude Code out of the box. Others plug in with one small command.
+Claude Code and pi come with it. Others plug in with one small command.
 
 </td>
 </tr>
@@ -136,7 +136,7 @@ In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kb
 | [Install](docs/install.md) | options, TPM, dev channel, uninstall |
 | [Command line](docs/cli.md) | every command and key |
 | [Configuration](docs/configuration.md) | settings and palette |
-| [Claude Code](docs/claude.md) · [tmux](docs/tmux.md) | how each one is wired |
+| [Claude Code](docs/claude.md) · [pi](docs/pi.md) · [tmux](docs/tmux.md) | how each one is wired |
 | [Alerts](docs/alerts.md) · [Estimator](docs/estimator.md) · [Ledger](docs/ledger.md) | what they do, cost and store |
 | [Troubleshooting](docs/troubleshooting.md) | when something looks off |
 | [Architecture](docs/architecture.md) | how it fits together |

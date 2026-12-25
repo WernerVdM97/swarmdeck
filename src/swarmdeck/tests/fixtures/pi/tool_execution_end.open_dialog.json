@@ -1,0 +1,28 @@
+{
+  "event": {
+    "type": "tool_execution_end",
+    "toolCallId": "call_dialog_1",
+    "toolName": "open_dialog",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "SECRET-RESULT"
+        }
+      ]
+    },
+    "isError": false,
+    "durationMs": 6701
+  },
+  "ctx": {
+    "mode": "tui",
+    "hasUI": true,
+    "cwd": "/home/user/proj",
+    "sessionId": "019f0000-0000-7000-8000-000000000001",
+    "usage": {
+      "tokens": 5452,
+      "contextWindow": 1048576,
+      "percent": 0.5199432373046875
+    }
+  }
+}

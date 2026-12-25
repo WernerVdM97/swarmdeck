@@ -87,11 +87,12 @@ estimator's cap and month total.
 DOCTOR_HELP = """usage: swd doctor [--no-colour]
 
 Reads, never writes. Checks that swd is wired in: swd on PATH, the Claude hooks (in
-~/.claude/settings.json or through the swarmdeck plugin, never both), the statusline feed,
-swarmdeck's tmux setup on the current server, the palette file, the Jira site and old paths left
+~/.claude/settings.json or through the swarmdeck plugin, never both), the statusline feed, the
+pi extension, swarmdeck's tmux setup on the current server, the palette file, the Jira site and old paths left
 over from before the rename. Each line says ok, warn, missing or error and, when it is not ok,
 the fix. Exit status 1 when anything is missing or in error. The tmux line reads n/a outside
-tmux, and the jira line off without a site.
+tmux, the jira line off without a site, and the pi line n/a without pi or off without the
+extension.
 
   --no-colour     no escapes (also when output is not a terminal or NO_COLOR is set;
                   --no-color is the same). Otherwise ok is green, warn yellow, missing
@@ -864,6 +865,54 @@ def _palette_origin(origin, path):
   return origin
 
 
+PI_PACKAGE = "swarmdeck-pi"  # the name in integrations/pi/package.json
+
+
+def _is_pi_adapter(entry, agent_dir):
+  """Whether an entry of pi's settings (`packages`, `extensions`) is swarmdeck's folder."""
+  if isinstance(entry, dict):
+    if entry.get("extensions") == []:
+      return False
+    entry = entry.get("source")
+  if not isinstance(entry, str) or entry.startswith(("npm:", "git:", "-", "!")) or "://" in entry:
+    return False
+  path = os.path.join(agent_dir, os.path.expanduser(entry.lstrip("+")))
+  if os.path.isfile(path):
+    path = os.path.dirname(path)
+  try:
+    return json.loads(_read_text(os.path.join(path, "package.json"))).get("name") == PI_PACKAGE
+  except (OSError, ValueError, AttributeError):
+    return False
+
+
+def _pi_adapter():
+  """The folder to install: under `current` when there is one, so that updates keep it."""
+  data = os.environ.get("XDG_DATA_HOME") or _home(".local", "share")
+  current = os.path.join(data, "swarmdeck", "current", "integrations", "pi")
+  if os.path.isdir(current):
+    return current
+  root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+  return os.path.join(root, "integrations", "pi")
+
+
+def _check_pi():
+  import shutil
+  if not shutil.which("pi"):
+    return "n/a", "pi is not on PATH", None
+  agent_dir = os.path.expanduser(os.environ.get("PI_CODING_AGENT_DIR") or _home(".pi", "agent"))
+  try:
+    data = json.loads(_read_text(os.path.join(agent_dir, "settings.json")))
+  except (OSError, ValueError):
+    data = {}
+  data = data if isinstance(data, dict) else {}
+  for key in ("packages", "extensions"):
+    entries = data.get(key)
+    if isinstance(entries, list) and any(_is_pi_adapter(e, agent_dir) for e in entries):
+      return "ok", "pi extension listed in %s" % os.path.join(agent_dir, "settings.json"), None
+  import shlex
+  return "off", "pi sessions are not shown; to show them: pi install %s" % shlex.quote(_pi_adapter()), None
+
+
 def _check_palette():
   from . import palette
   origin, path = palette.source()
@@ -992,7 +1041,7 @@ def cmd_doctor(args):
   colour = _want_colour(not args)
   rows, bad = [], False
   for name, check in (("launcher", _check_launcher), ("hooks", _check_hooks),
-                      ("statusline", _check_statusline), ("tmux", _check_tmux),
+                      ("statusline", _check_statusline), ("pi", _check_pi), ("tmux", _check_tmux),
                       ("palette", _check_palette), ("jira", _check_jira),
                       ("settings", _check_settings), ("paths", _check_paths)):
     try:
