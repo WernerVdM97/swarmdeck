@@ -240,6 +240,7 @@ class LsTest(CliBase):
     self.assertEqual(code, 0)
     self.assertEqual(out.strip(), "")
     self.assertEqual(self.ls_json()["agents"], [])
+    self.assertEqual(self.ls_json()["version"], 1)
     self.assertFalse(os.path.exists(self.root))
 
 

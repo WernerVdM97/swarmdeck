@@ -275,15 +275,15 @@ def _lookup(repo, persist=True):
   return _saved(data)[("repo", repo)]
 
 
-def species(repo):
-  """Species name for repo; assigns and saves one on first sight.
+def species(repo, persist=True):
+  """Species name for repo; assigns and saves one on first sight, unless persist is False (see `greek`).
 
   No repo gets the first species (robot) without touching the state file, so the first
   real repo can be a robot too.
   """
   if not repo:
     return _POOL[0]
-  return _lookup(repo)["species"]
+  return _lookup(repo, persist)["species"]
 
 
 def greek(repo, persist=True):
@@ -300,11 +300,11 @@ def _tier(tier):
   return tier
 
 
-def face(repo, tier):
+def face(repo, tier, persist=True):
   """The single-cell face for repo on the given tier."""
   if _tier(tier) == glyphs.NERD:
-    return _SPECIES[species(repo)]
-  return greek(repo)
+    return _SPECIES[species(repo, persist)]
+  return greek(repo, persist)
 
 
 # ---------- folders outside git ----------
@@ -392,30 +392,30 @@ def free_face(agent_id, tier):
   return drawn(pick(agent_id), tier)
 
 
-def for_agent(repo, agent_id, tier):
+def for_agent(repo, agent_id, tier, persist=True):
   """The repo's face, or a free one for an agent outside any repo."""
-  return face(repo, tier) if repo else free_face(agent_id, tier)
+  return face(repo, tier, persist) if repo else free_face(agent_id, tier)
 
 
-def pinned(pin, tier, home=None):
+def pinned(pin, tier, home=None, persist=True):
   """The face a record's `face` field stands for, or None when it holds none we know. home: the
   folder on the same record."""
   if not isinstance(pin, dict):
     return None
   repo = pin.get("repo")
   if isinstance(repo, str) and repo:
-    return face(repo, tier)
+    return face(repo, tier, persist)
   if len(_known(pin)) < len(KEYS):
     return None
   return drawn(folder(home, pin) if isinstance(home, str) and home else pin, tier)
 
 
-def of(rec, tier):
+def of(rec, tier, persist=True):
   """The face of an agent's record: the one fixed at its first event (home.py). A record from
-  before that follows its repo until its next event."""
+  before that follows its repo until its next event. persist=False writes nothing."""
   repo = rec.get("repo")
-  return (pinned(rec.get("face"), tier, rec.get("home"))
-          or for_agent(repo if isinstance(repo, str) else None, rec["id"], tier))
+  return (pinned(rec.get("face"), tier, rec.get("home"), persist)
+          or for_agent(repo if isinstance(repo, str) else None, rec["id"], tier, persist))
 
 
 # ---------- what the picker does; everything that saves may raise OSError ----------

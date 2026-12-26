@@ -1,4 +1,6 @@
 """An agent's face is fixed by the folder it was started in and never changes in its life."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -254,6 +256,95 @@ class EmitTest(FaceBase):
   def test_an_event_cannot_set_the_pin(self):
     self.emit("spawn", self.a, home=self.b, face={"repo": "beta"})
     self.assertEqual(self.shown("x"), self.face_of("alpha"))
+
+
+class LsGlyphTest(FaceBase):
+  """`swd ls --json` gives each top-level agent the glyph the dashboard draws for it."""
+
+  emit = EmitTest.emit
+
+  def ls(self, *args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      self.assertEqual(cli.cmd_ls(list(args)), 0)
+    return out.getvalue()
+
+  def listed(self):
+    data = json.loads(self.ls("--json"))
+    return {r["id"]: r for r in data["agents"] + data["headless"]}
+
+  def files(self):
+    out = {}
+    for d, _, names in os.walk(os.environ["SWD_STATE_DIR"]):
+      for name in names:
+        path = os.path.join(d, name)
+        with open(path, "rb") as f:
+          out[path] = (f.read(), os.stat(path).st_mtime_ns)
+    return out
+
+  def test_both_tiers_are_what_the_dashboard_shows(self):
+    self.emit("spawn", self.a)
+    self.emit("spawn", self.plain, id="y", pane="%1")
+    store.save({"id": "old", "state": "running", "ts": self.now, "pane": "%2", "repo": "beta"})
+    got = self.listed()
+    for sid in ("x", "y", "old"):
+      self.assertEqual(got[sid]["glyph"], self.shown(sid), sid)
+    self.assertEqual(got["x"]["glyph"], self.face_of("alpha"))
+    self.assertEqual(got["x"]["face"], {"repo": "alpha"})
+
+  def test_a_headless_run_has_one_and_a_subagent_none(self):
+    self.emit("spawn", self.a, headless=True, pane=None)
+    store.save({"id": "top", "state": "running", "ts": self.now, "pane": "%1", "repo": "beta"})
+    store.save({"id": "kid", "state": "running", "ts": self.now, "pane": "%1", "parent": "top"})
+    data = json.loads(self.ls("--json"))
+    self.assertEqual([r["glyph"] for r in data["headless"]], [self.face_of("alpha")])
+    top, = data["agents"]
+    self.assertEqual(top["glyph"], self.face_of("beta"))
+    self.assertNotIn("glyph", top["subagents"][0])
+
+  def test_a_picked_face_is_followed(self):
+    self.emit("spawn", self.a)
+    was = self.listed()["x"]["glyph"]
+    letter = next(c for c in glyphs.GREEK if c != was[glyphs.PLAIN])
+    faces.choose(("repo", "alpha"), {"species": "carrot", "greek": letter})
+    now = self.listed()["x"]["glyph"]
+    self.assertEqual(now, self.shown("x"))
+    for tier in glyphs.TIERS:
+      self.assertNotEqual(now[tier], was[tier])
+
+  def test_nothing_is_written(self):
+    self.emit("spawn", self.a)
+    self.emit("spawn", self.plain, id="y", pane="%1")
+    before = self.files()
+    self.assertIn("glyph", self.listed()["x"])
+    self.assertEqual(self.files(), before)
+
+  def test_a_repo_without_a_saved_face_is_shown_the_one_it_will_get_and_nothing_is_written(self):
+    store.save({"id": "old", "state": "running", "ts": self.now, "pane": "%2", "repo": "never seen"})
+    before = self.files()
+    glyph = self.listed()["old"]["glyph"]
+    self.assertEqual(self.files(), before)
+    self.assertEqual(glyph, self.shown("old"))
+
+  def test_a_record_that_makes_no_face_is_listed_without_one(self):
+    self.emit("spawn", self.a)
+    self.emit("spawn", self.b, id="y", pane="%1")
+    of = faces.of
+
+    def odd(rec, tier, **k):
+      if rec["id"] == "x":
+        raise ValueError("odd")
+      return of(rec, tier, **k)
+
+    with mock.patch.object(faces, "of", odd):
+      got = self.listed()
+    self.assertNotIn("glyph", got["x"])
+    self.assertEqual(got["y"]["glyph"], self.face_of("beta"))
+
+  def test_the_text_listing_makes_no_faces(self):
+    self.emit("spawn", self.a)
+    with mock.patch.object(faces, "of", side_effect=AssertionError):
+      self.assertEqual(self.ls().split()[:2], ["x", "spawned"])
 
 
 if __name__ == "__main__":

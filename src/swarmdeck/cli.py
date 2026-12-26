@@ -192,6 +192,19 @@ def _line(depth, rec, st, now, idw):
                                         age, where, short_cwd(rec.get("cwd")))
 
 
+LS_VERSION = 1  # of `ls --json`, see docs/cli.md
+
+
+def _glyph(rec):
+  """{tier: face} as the dashboard draws the agent, or None when its record makes none."""
+  from . import faces
+  from .ui import glyphs
+  try:
+    return {tier: faces.of(rec, tier, persist=False) for tier in glyphs.TIERS}
+  except Exception:  # one odd record must not fail the listing
+    return None
+
+
 def cmd_ls(args):
   as_json = False
   for a in args:
@@ -203,7 +216,11 @@ def cmd_ls(args):
   agents, headless = _tree(records)
   records = shown.shown(records)
   if as_json:
-    json.dump({"agents": agents, "headless": headless,
+    for node in agents + headless:
+      glyph = _glyph(node)
+      if glyph:
+        node["glyph"] = glyph
+    json.dump({"version": LS_VERSION, "agents": agents, "headless": headless,
                "rollup": state.global_rollup(records)}, sys.stdout)
     sys.stdout.write("\n")
     return 0

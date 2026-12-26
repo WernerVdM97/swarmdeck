@@ -26,6 +26,8 @@
 
 `swd COMMAND --help` prints the options of the commands that have them.
 
+`swd ls --json` has a `version` at the top, now 1. It is raised when a key changes its meaning or goes, not when one is added. Each record in `agents` and `headless` (not in `subagents`) has a `glyph`, `{"nerd": "…", "plain": "…"}`: the one cell the dashboard draws as its [face](#faces) on each tier. It is made for the output and not part of the record (`face` is what the record stores), and a record that no face can be made from has none.
+
 ## Dashboard keys
 
 Up and down or `j` and `k` move, Enter jumps to the pane (a background session without one opens in a new tmux window with `claude attach`, a headless run opens its drill-in), `g` and `G`, Home and End and PgUp and PgDn jump further, `e` and `b` toggle the estimator and the bell and banner, `f` opens the [face picker](#faces), `s`, `x` and `r` stop, remove and reset (below), `q`, Esc or ctrl-c quits (Esc closes an open drill-in first). In the compact layout the detail is a drill-in, closed by default: Space toggles it, right or `l` opens it and left or `h` closes it. The wide CLI always shows the detail beside the list, so those keys do nothing there.
