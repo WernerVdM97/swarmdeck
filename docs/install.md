@@ -97,3 +97,15 @@ removes the links, the data folder and, if the installer added them, the Claude 
 ## Upgrading from the pre-release `swd`
 
 The first run of any `swd` command copies `~/.local/state/swd` to `~/.local/state/swarmdeck` and `~/.config/swarm-dash/swd.conf` to `~/.config/swarmdeck/swarmdeck.conf`, keeping the permissions. The old paths are never changed or removed, so an older swd keeps working. When both old and new exist, the new one is used and `swd doctor` lists the old; delete them once the old swd is gone.
+
+## Run the tests
+
+`python3 -m unittest discover -s src/swarmdeck/tests -t src` runs the suite, as CI does. `python3 src/swarmdeck/tests/run.py` runs the same tests in a fraction of the time: one process per test file, several at once. Add names to run only the files, classes or tests that contain them. A check that compares the end of the suite with its start sees only its own file here; `discover` covers the whole run.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `-j N` or `TEST_JOBS` | test files at once, never more than there are slots | one per core, at most 6 |
+| `TEST_SLOTS=N` or `auto` | share N slots with every other run of yours on the machine; `auto` is one per core, at most 6 | off |
+| `TEST_SLOTS_DIR` | the folder with the slots | `/tmp/test-slots-<uid>` |
+
+`TEST_SLOTS` helps when several test runs go on at once, in this project or in others: together they never run more test files than there are slots, and they take turns. Use the same number everywhere, as `auto` does: a run with fewer slots can hold up one with more. Any tool can join, the rules are at the top of `src/swarmdeck/tests/run.py`.
