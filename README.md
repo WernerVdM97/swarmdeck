@@ -125,7 +125,6 @@ In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kb
 
 | | |
 | --- | --- |
-| 🧢 [nocap](https://github.com/WernerVdM97/nocap) | the Claude Code statusline; feeds swarmdeck limits, cache and spend |
 | 💍 [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) | the tmux bar; the tile and tabs above appear on their own |
 | 🎨 [hue-maxxing](https://github.com/WernerVdM97/hue-maxxing) | one theme for all of it; `huemax set nord` and swarmdeck follows |
 
