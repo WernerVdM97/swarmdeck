@@ -7,6 +7,7 @@
 | `swd` | in a terminal, opens the dashboard (full layout: list and detail) |
 | `swd dash [--popup] [--tier nerd\|plain] [--client-width N]` | the dashboard; `--popup` is the compact layout tmux's popup runs |
 | `swd faces [--tier nerd\|plain]` | the face picker: which glyph each repo shows, see [Faces](#faces) |
+| `swd faces --json DIR...` | the glyphs that the repos of these folders have, see [Faces](#faces) |
 | `swd ls [--json]` | agents and their states, as the tabs show them; in `--json` each record has its own stored state and `rollup` counts what the tabs show |
 | `swd clear ID\|--all` | drop an agent record |
 | `swd emit [-] [--id ID --event EV …]` | one event in, by flags or JSON on stdin, with the session's totals for the ledger if it has them (what adapters call, see [../CONVENTIONS.md](../CONVENTIONS.md)) |
@@ -72,6 +73,8 @@ Everything on the screen can be clicked: cards, glyphs, sets, the keys at the bo
 - No two repos get the same glyph while there is a free one, in the chosen set first and then in the others. Repos that shared one before this version keep it until you deal again. Dealing leaves those alone that already have a glyph of the set for themselves. The question says how many change, and how many of them are not on the list (hidden, in the group or gone). `u` gives everything back that you have not changed since, also later on.
 - The other group is for folders outside git that need no glyph of their own: they share one, and so does everything below them. Taken out, a folder has its own again. Repos are never grouped or hidden.
 - On the plain tier `D` deals the Greek letters. There are ten, so with more repos some repeat.
+
+`swd faces --json DIR...` prints them for another program, whether an agent runs there or not: `{"version": 1, "faces": {"<DIR>": {"nerd": "…", "plain": "…"}}}`, with each folder as it was given. The version is raised as that of `swd ls --json` is. A folder in no repo, and one in a repo that has no glyph yet, is left out. It gives out no glyphs and saves nothing.
 
 ## Doctor
 

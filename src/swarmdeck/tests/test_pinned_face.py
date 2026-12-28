@@ -258,6 +258,59 @@ class EmitTest(FaceBase):
     self.assertEqual(self.shown("x"), self.face_of("alpha"))
 
 
+class FacesJsonTest(FaceBase):
+  """`swd faces --json DIR...` lists the glyphs that repos have, for whoever wants to show them."""
+
+  files = lambda self: LsGlyphTest.files(self)
+
+  def asked(self, *args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+      code = cli.main(["faces"] + list(args))
+    return code, out.getvalue(), err.getvalue()
+
+  def said(self, *dirs):
+    code, out, err = self.asked("--json", *dirs)
+    self.assertEqual((code, err), (0, ""))
+    return json.loads(out)
+
+  def test_what_a_repo_has_with_no_agent_there(self):
+    want = self.face_of("alpha")
+    under = os.path.join(self.a, "src")
+    os.makedirs(under)
+    self.assertEqual(self.said(self.a, under, self.a + "/"), {"version": 1, "faces": {self.a: want, under: want, self.a + "/": want}})
+
+  def test_a_worktree_and_a_bare_clone_have_that_of_the_repo(self):
+    git("-C", self.a, "commit", "-q", "--allow-empty", "-m", "first")
+    tree, bare = os.path.join(self.tmp, "tree"), self.folder("gamma")
+    git("-C", self.a, "worktree", "add", "-q", tree)
+    git("init", "-q", "--bare", os.path.join(bare, ".git"))
+    faces.face("gamma", glyphs.NERD)
+    self.assertEqual(self.said(tree, bare)["faces"], {tree: self.face_of("alpha"), bare: self.face_of("gamma")})
+
+  def test_none_is_given_out(self):
+    new, gone = self.repo("unseen"), os.path.join(self.tmp, "gone")
+    before = self.files()
+    self.assertEqual(self.said(new, self.plain, gone, "relative", ""), {"version": 1, "faces": {}})
+    self.assertEqual(self.said(), {"version": 1, "faces": {}})
+    self.assertEqual(self.files(), before)
+
+  def test_a_picked_one_is_followed(self):
+    faces.choose(("repo", "alpha"), {"species": "carrot", "greek": glyphs.GREEK[3]})
+    self.assertEqual(self.said(self.a)["faces"][self.a], {glyphs.NERD: dict(glyphs.SPECIES)["carrot"], glyphs.PLAIN: glyphs.GREEK[3]})
+
+  def test_a_file_that_cannot_be_read_gives_none(self):
+    with open(faces.faces_path(), "w") as f:
+      f.write("{")
+    self.assertEqual(self.said(self.a), {"version": 1, "faces": {}})
+
+  def test_the_picker_takes_no_folders(self):
+    for args, why in (((self.a,), "usage: swd faces"), (("--tier", "nerd", "--json"), "usage: swd faces"), (("--json", "--tier", "nerd"), "takes only folders")):
+      code, out, err = self.asked(*args)
+      self.assertEqual((code, out), (2, ""), args)
+      self.assertIn(why, err)
+
+
 class LsGlyphTest(FaceBase):
   """`swd ls --json` gives each top-level agent the glyph the dashboard draws for it."""
 

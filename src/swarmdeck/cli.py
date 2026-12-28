@@ -39,12 +39,14 @@ A question takes y or a tap on (y)es; anything else means no.
 """
 
 FACES_HELP = """usage: swd faces [--tier nerd|plain]
+       swd faces --json DIR...
 
 Pick the glyph each repo shows in the tabs and the dashboard: a card for every repo and folder
 agents have run in, the newest first, then the repos beside them where none has. Needs a terminal.
 Also f in the dashboard, or a click on its faces chip.
 
   --tier   nerd (glyph sets) or plain (Greek letters); default follows the width
+  --json   print the glyphs that the repos of these folders have by now, without a terminal
 
 Cards: arrows move, Enter opens one, Tab picks the set for new repos, D deals it to all again
 (asks first), u undoes the last deal (asks first), Esc leaves. On a folder outside git x hides
@@ -193,6 +195,7 @@ def _line(depth, rec, st, now, idw):
 
 
 LS_VERSION = 1  # of `ls --json`, see docs/cli.md
+FACES_VERSION = 1  # of `faces --json`, the same
 
 
 def _glyph(rec):
@@ -559,8 +562,21 @@ def cmd_dash(args):
 
 
 def cmd_faces(args):
+  if args[:1] == ["--json"]:
+    return _faces_json(args[1:])
   from .ui import picker
   return picker.main(args)
+
+
+def _faces_json(dirs):
+  if any(d.startswith("-") for d in dirs):
+    raise Usage("faces --json takes only folders")
+  from . import faces, gitinfo
+  has = faces.saved()
+  names = {d: gitinfo.on_disk(d)["repo"] for d in dirs}
+  json.dump({"version": FACES_VERSION, "faces": {d: has[name] for d, name in names.items() if has.get(name)}}, sys.stdout)
+  sys.stdout.write("\n")
+  return 0
 
 
 def _on_tty():

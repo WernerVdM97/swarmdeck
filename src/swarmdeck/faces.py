@@ -294,6 +294,13 @@ def greek(repo, persist=True):
   return _lookup(repo, persist)["greek"]
 
 
+def saved():
+  """{repo: {tier: face}} of the repos that have one. Gives none out."""
+  key = {glyphs.NERD: "species", glyphs.PLAIN: "greek"}
+  return {ref[1]: {tier: drawn(face, tier) for tier in glyphs.TIERS if key[tier] in face}
+          for ref, face in _saved(_read()).items() if ref[0] == "repo"}
+
+
 def _tier(tier):
   if tier not in glyphs.TIERS:
     raise ValueError("unknown tier %r" % (tier,))
