@@ -126,6 +126,7 @@ In the dashboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> jump, <kb
 | | |
 | --- | --- |
 | 💍 [tmux-onebar](https://github.com/WernerVdM97/tmux-onebar) | the tmux bar; the tile and tabs above appear on their own |
+| 👁️ [lidless](https://github.com/WernerVdM97/lidless) | what your agents left behind: every repo with work that was never pushed, each under its swarmdeck face |
 | 🎨 [hue-maxxing](https://github.com/WernerVdM97/hue-maxxing) | one theme for all of it; `huemax set nord` and swarmdeck follows |
 
 ## Docs
